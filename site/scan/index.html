@@ -1,0 +1,1084 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Scanner</title>
+    <style>
+        :root {
+            --primary: #4a90e2;
+            --bg: #f4f7f6;
+            --text: #333;
+            --white: #ffffff;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            max-width: 600px;
+            margin: 0 auto;
+            padding: 12px;
+        }
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+        header h1 { font-size: 1.2rem; }
+        header a { color: var(--primary); text-decoration: none; font-size: 0.9rem; }
+
+        /* Mode banner - always visible */
+        #mode-banner {
+            border-radius: 12px;
+            padding: 12px 14px;
+            color: var(--white);
+            margin-bottom: 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            cursor: pointer;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+        }
+        #mode-banner .label { font-size: 0.75rem; opacity: 0.85; }
+        #mode-banner .value { font-size: 1.15rem; font-weight: 700; }
+        #mode-banner .hint { font-size: 0.8rem; opacity: 0.85; }
+
+        #mode-picker {
+            display: none;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+        #mode-picker.open { display: grid; }
+        #mode-picker button {
+            min-height: 48px;
+            border: none;
+            border-radius: 10px;
+            color: var(--white);
+            font-size: 0.95rem;
+            font-weight: 600;
+            cursor: pointer;
+            opacity: 0.92;
+        }
+        #mode-picker button.active { outline: 3px solid #333; }
+
+        /* Scan area */
+        #video-wrap {
+            position: relative;
+            border-radius: 12px;
+            overflow: hidden;
+            background: #1c1c1c;
+            aspect-ratio: 4 / 3;
+            display: none;
+            margin-bottom: 10px;
+        }
+        #video-wrap.active { display: block; }
+        #video { width: 100%; height: 100%; object-fit: cover; }
+        #video-wrap .frame {
+            position: absolute;
+            inset: 18% 12%;
+            border: 3px solid rgba(255,255,255,0.85);
+            border-radius: 10px;
+            pointer-events: none;
+        }
+
+        .big-btn {
+            width: 100%;
+            min-height: 56px;
+            border: none;
+            border-radius: 12px;
+            background: var(--primary);
+            color: var(--white);
+            font-size: 1.15rem;
+            font-weight: 700;
+            cursor: pointer;
+            margin-bottom: 10px;
+        }
+        .big-btn.stop { background: #e25c4a; }
+        .big-btn:disabled { background: #b9cee8; }
+
+        #result {
+            display: none;
+            background: var(--white);
+            border-radius: 12px;
+            padding: 14px;
+            margin-bottom: 10px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+        }
+        #result.show { display: block; }
+        #result .code { font-family: monospace; font-size: 1.05rem; font-weight: 700; }
+        #result .msg { margin-top: 6px; font-size: 0.95rem; }
+        #result.ok { border-left: 6px solid #2e9e5b; }
+        #result.err { border-left: 6px solid #e25c4a; }
+        #result .stock { margin-top: 4px; font-size: 0.9rem; color: #666; }
+        #mhd-row {
+            display: none;
+            gap: 8px;
+            margin-top: 10px;
+        }
+        #mhd-row.show { display: flex; }
+        #mhd-row input {
+            flex: 1;
+            padding: 10px;
+            font-size: 1rem;
+            border: 1px solid #ddd;
+            border-radius: 10px;
+            font-family: inherit;
+        }
+        #mhd-row button {
+            min-width: 130px;
+            border: none;
+            border-radius: 10px;
+            background: var(--primary);
+            color: var(--white);
+            font-weight: 600;
+            cursor: pointer;
+        }
+        #undo-btn {
+            display: none;
+            margin-top: 10px;
+            width: 100%;
+            min-height: 44px;
+            border: none;
+            border-radius: 10px;
+            background: #f0e6d2;
+            color: #8a6d1a;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        #product-img {
+            display: none;
+            width: 100%;
+            max-height: 45vh;
+            object-fit: contain;
+            border-radius: 12px;
+            background: var(--white);
+            box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+            margin-bottom: 10px;
+        }
+
+        /* create-product modal */
+        #modal-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.5);
+            z-index: 10;
+            overflow-y: auto;
+            padding: 20px 12px;
+        }
+        #modal-overlay.open { display: block; }
+        #modal {
+            background: var(--white);
+            border-radius: 14px;
+            max-width: 480px;
+            margin: 0 auto;
+            padding: 16px;
+        }
+        #modal h2 { font-size: 1.1rem; margin-bottom: 4px; }
+        #modal .mono { font-family: monospace; color: #666; margin-bottom: 8px; }
+        #m-off-status { font-size: 0.85rem; color: #666; margin-bottom: 10px; }
+        #modal label {
+            display: block;
+            font-size: 0.85rem;
+            font-weight: 600;
+            margin-bottom: 10px;
+        }
+        #modal input, #modal select, #modal textarea {
+            display: block;
+            width: 100%;
+            margin-top: 4px;
+            padding: 10px;
+            font-size: 1rem;
+            font-weight: normal;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            background: #fafafa;
+            font-family: inherit;
+        }
+        .picker-hint { font-size: 0.9rem; color: #666; margin-bottom: 8px; }
+        .plist {
+            max-height: 40vh;
+            overflow-y: auto;
+            margin-top: 8px;
+        }
+        .plist button {
+            display: block;
+            width: 100%;
+            text-align: left;
+            padding: 12px;
+            margin-bottom: 6px;
+            font-size: 1rem;
+            background: #fafafa;
+            border: 1px solid #eee;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+        .plist .empty { color: #999; font-size: 0.9rem; padding: 8px 0; }
+        #m-create-new {
+            width: 100%;
+            min-height: 48px;
+            margin-top: 10px;
+            border: none;
+            border-radius: 10px;
+            background: var(--primary);
+            color: var(--white);
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .mbtns { display: flex; gap: 10px; margin-top: 14px; }
+        .mbtns button {
+            flex: 1;
+            min-height: 48px;
+            border: none;
+            border-radius: 10px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        #m-cancel { background: #eee; color: #333; }
+        #m-save { background: var(--primary); color: var(--white); }
+        #m-save:disabled { background: #b9cee8; }
+
+        #manual {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+        #manual input {
+            flex: 1;
+            padding: 12px;
+            font-size: 1rem;
+            border: 1px solid #ddd;
+            border-radius: 10px;
+        }
+        #manual button {
+            min-width: 90px;
+            border: none;
+            border-radius: 10px;
+            background: var(--primary);
+            color: var(--white);
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        #camera-hint {
+            display: none;
+            background: #fff6e5;
+            border-left: 6px solid #e2a44a;
+            border-radius: 10px;
+            padding: 12px;
+            font-size: 0.9rem;
+            margin-bottom: 10px;
+            line-height: 1.5;
+        }
+        #camera-hint.show { display: block; }
+        #camera-hint code { background: #f0e6d2; padding: 1px 4px; border-radius: 4px; }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Scanner</h1>
+        <a href="/barcode/">Zum Barcode-Generator →</a>
+    </header>
+
+    <div id="mode-banner" onclick="togglePicker()">
+        <div>
+            <div class="label">Aktueller Modus</div>
+            <div class="value" id="mode-name">…</div>
+        </div>
+        <div class="hint">Modus ändern ▾</div>
+    </div>
+    <div id="mode-picker"></div>
+
+    <div id="video-wrap"><video id="video" playsinline muted></video><div class="frame"></div></div>
+    <button id="scan-btn" class="big-btn" onclick="startScan()">📷 Scan starten</button>
+
+    <div id="result">
+        <div class="code" id="result-code"></div>
+        <div class="msg" id="result-msg"></div>
+        <div class="stock" id="result-stock"></div>
+        <div id="mhd-row">
+            <input type="date" id="mhd-input">
+            <button id="mhd-save">MHD speichern</button>
+        </div>
+        <button id="undo-btn">↩ Rückgängig machen</button>
+    </div>
+
+    <div id="manual">
+        <input id="manual-input" type="text" placeholder="Barcode manuell eingeben" autocomplete="off">
+        <button onclick="submitManual()">Senden</button>
+    </div>
+
+    <div id="camera-hint"></div>
+
+    <img id="product-img" alt="Produktbild">
+
+    <div id="modal-overlay">
+        <div id="modal">
+            <h2 id="m-title">Unbekannter Barcode</h2>
+            <div class="mono" id="m-barcode"></div>
+
+            <div id="m-picker">
+                <p class="picker-hint">Gehört der Barcode zu einem vorhandenen Produkt?</p>
+                <input id="m-search" type="text" placeholder="Produkt suchen…" autocomplete="off">
+                <div id="m-plist" class="plist"></div>
+                <button id="m-create-new">➕ Neues Produkt anlegen</button>
+                <div class="mbtns">
+                    <button id="m-picker-cancel">Abbrechen</button>
+                </div>
+            </div>
+
+            <div id="m-form" style="display:none;">
+            <div id="m-off-status"></div>
+            <label>Name *
+                <input id="m-name" type="text" autocomplete="off">
+            </label>
+            <label>Produktgruppe
+                <select id="m-group"></select>
+                <input id="m-group-new" type="text" placeholder="Name der neuen Gruppe"
+                       style="display:none; margin-top:6px;">
+            </label>
+            <label>Mengeneinheit
+                <select id="m-unit"></select>
+                <input id="m-unit-new" type="text" placeholder="Name der neuen Einheit"
+                       style="display:none; margin-top:6px;">
+            </label>
+            <label>Standort
+                <select id="m-location"></select>
+                <input id="m-location-new" type="text" placeholder="Name des neuen Standorts"
+                       style="display:none; margin-top:6px;">
+            </label>
+            <label>Geschäft
+                <select id="m-store"></select>
+                <input id="m-store-new" type="text" placeholder="Name des neuen Geschäfts"
+                       style="display:none; margin-top:6px;">
+            </label>
+            <label>Notiz
+                <textarea id="m-note" rows="2"></textarea>
+            </label>
+            <label id="m-mhd-label" style="display:none;">Mindesthaltbarkeitsdatum (leer = unbegrenzt haltbar)
+                <input id="m-mhd" type="date">
+            </label>
+            <div class="mbtns">
+                <button id="m-cancel">Abbrechen</button>
+                <button id="m-save">Speichern</button>
+            </div>
+            </div>
+        </div>
+    </div>
+
+
+    <script>
+        // Barcode Buddy modes (see BB openapi: STATE_*)
+        const MODES = {
+            0: { name: 'Verbrauchen',            color: '#4a90e2' },
+            1: { name: 'Verbrauchen (verdorben)', color: '#8e44ad' },
+            2: { name: 'Einkauf',                color: '#2e9e5b' },
+            3: { name: 'Öffnen',                 color: '#e2a44a' },
+            4: { name: 'Bestand anzeigen',       color: '#5d6d7e' },
+            6: { name: 'Alles verbrauchen',      color: '#e25c4a' },
+            5: { name: 'Einkaufszettel',         color: '#16a085' },
+        };
+        let currentMode = null;
+        let stream = null;
+        let scanning = false;
+
+        const banner = document.getElementById('mode-banner');
+        const modeName = document.getElementById('mode-name');
+        const picker = document.getElementById('mode-picker');
+        const videoWrap = document.getElementById('video-wrap');
+        const video = document.getElementById('video');
+        const scanBtn = document.getElementById('scan-btn');
+        const result = document.getElementById('result');
+
+        // --- mode handling: banner is always visible ---
+        function renderMode() {
+            const m = MODES[currentMode];
+            modeName.textContent = m ? m.name : 'unbekannt (' + currentMode + ')';
+            banner.style.background = m ? m.color : '#777';
+            picker.querySelectorAll('button').forEach(b =>
+                b.classList.toggle('active', Number(b.dataset.mode) === currentMode));
+        }
+
+        async function fetchMode() {
+            try {
+                const r = await fetch('/bb/state/getmode');
+                const d = await r.json();
+                currentMode = d.data.mode;
+                renderMode();
+            } catch (e) {
+                modeName.textContent = 'Barcode Buddy nicht erreichbar';
+                banner.style.background = '#777';
+            }
+        }
+
+        async function setMode(m) {
+            await fetch('/bb/state/setmode', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: 'state=' + m
+            });
+            currentMode = m;
+            renderMode();
+            picker.classList.remove('open');
+        }
+
+        function togglePicker() { picker.classList.toggle('open'); }
+
+        for (const [id, m] of Object.entries(MODES)) {
+            const b = document.createElement('button');
+            b.textContent = m.name;
+            b.style.background = m.color;
+            b.dataset.mode = id;
+            b.onclick = () => setMode(Number(id));
+            picker.appendChild(b);
+        }
+        fetchMode();
+        setInterval(fetchMode, 15000); // stay in sync if mode is changed elsewhere
+
+        // --- scanning: one barcode per activation, camera stops afterwards ---
+        const detectorSupported = 'BarcodeDetector' in window;
+        let detector = null;
+        if (detectorSupported) {
+            detector = new BarcodeDetector({
+                formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'qr_code']
+            });
+        }
+
+        function showHint(html) {
+            const h = document.getElementById('camera-hint');
+            h.innerHTML = html + '<br><small>Diagnose: sicherer Kontext=' +
+                window.isSecureContext + ', Kamera-API=' + !!navigator.mediaDevices +
+                ', Barcode-Erkennung=' + detectorSupported + '</small>';
+            h.classList.add('show');
+        }
+
+        async function startScan() {
+            result.classList.remove('show');
+            clearProductInfo();
+            if (!window.isSecureContext || !navigator.mediaDevices) {
+                showHint('<b>Seite gilt als unsicher — Kamera gesperrt.</b> In Chrome ' +
+                    '<code>chrome://flags/#unsafely-treat-insecure-origin-as-secure</code> öffnen, ' +
+                    'dort exakt diese Adresse eintragen: <code>' + location.origin + '</code>. ' +
+                    'Danach unten auf <b>Relaunch</b> tippen (Chrome nur schließen reicht nicht!).');
+                return;
+            }
+            if (!detectorSupported) {
+                showHint('<b>Dieser Browser hat keine eingebaute Barcode-Erkennung</b> ' +
+                    '(BarcodeDetector-API fehlt). Bitte Chrome auf Android verwenden ' +
+                    'oder die manuelle Eingabe nutzen.');
+                return;
+            }
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: 'environment' }
+                });
+            } catch (e) {
+                if (e.name === 'NotAllowedError') {
+                    showHint('<b>Kamera-Berechtigung verweigert.</b> Zwei Stellen prüfen: ' +
+                        '1) Schloss-/Einstellungs-Symbol links in der Adressleiste → Berechtigungen → Kamera → Zulassen. ' +
+                        '2) Android-Einstellungen → Apps → Chrome → Berechtigungen → Kamera erlauben. ' +
+                        'Danach Seite neu laden.');
+                } else if (e.name === 'NotFoundError') {
+                    showHint('<b>Keine Kamera gefunden.</b> (' + e.name + ')');
+                } else if (e.name === 'NotReadableError') {
+                    showHint('<b>Kamera ist von einer anderen App belegt.</b> Andere Kamera-Apps schließen und neu versuchen.');
+                } else {
+                    showHint('<b>Kamerazugriff fehlgeschlagen:</b> ' + e.name + ' — ' + (e.message || ''));
+                }
+                return;
+            }
+            video.srcObject = stream;
+            await video.play();
+            videoWrap.classList.add('active');
+            scanBtn.textContent = '✕ Abbrechen';
+            scanBtn.classList.add('stop');
+            scanBtn.onclick = stopScan;
+            scanning = true;
+            detectLoop();
+        }
+
+        function stopScan() {
+            scanning = false;
+            if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+            video.srcObject = null;
+            videoWrap.classList.remove('active');
+            scanBtn.textContent = '📷 Scan starten';
+            scanBtn.classList.remove('stop');
+            scanBtn.onclick = startScan;
+        }
+
+        async function detectLoop() {
+            while (scanning) {
+                try {
+                    const codes = await detector.detect(video);
+                    if (codes.length > 0) {
+                        // single-shot: stop the camera BEFORE submitting, so a
+                        // second accidental scan of the same code is impossible
+                        stopScan();
+                        if (navigator.vibrate) navigator.vibrate(150);
+                        await submitBarcode(codes[0].rawValue);
+                        return;
+                    }
+                } catch (e) { /* frame not ready yet */ }
+                await new Promise(r => setTimeout(r, 150));
+            }
+        }
+
+        // --- submitting to Barcode Buddy, enriching via Grocy ---
+        // German verbs per mode; these modes book a stock transaction
+        // that can be undone.
+        const STOCK_MODE_TEXT = {
+            0: 'verbraucht',
+            1: 'als verdorben ausgebucht',
+            2: 'eingebucht',
+            3: 'geöffnet',
+            6: 'komplett verbraucht',
+        };
+        const undoBtn = document.getElementById('undo-btn');
+        const productImg = document.getElementById('product-img');
+        const mhdRow = document.getElementById('mhd-row');
+        const mhdInput = document.getElementById('mhd-input');
+        const mhdSave = document.getElementById('mhd-save');
+        let lastTxId = null;
+        let lastBarcode = null;
+        let lastEntry = null;
+
+        function clearProductInfo() {
+            productImg.style.display = 'none';
+            productImg.src = '';
+            undoBtn.style.display = 'none';
+            mhdRow.classList.remove('show');
+            lastTxId = null;
+            lastEntry = null;
+            document.getElementById('result-stock').textContent = '';
+        }
+
+        // Barcode Buddy answers in English; translate the common cases.
+        function translateBB(msg) {
+            if (!msg) return 'OK';
+            if (/unknown|look|not found|saved/i.test(msg))
+                return 'Unbekannter Barcode — in Barcode Buddy zur Zuordnung gespeichert';
+            let m = msg.match(/Removing (\S+) (.+?) from stock/i);
+            if (m) return m[1] + ' × ' + m[2] + ' ausgebucht';
+            m = msg.match(/Adding (\S+) (.+?) to stock/i);
+            if (m) return m[1] + ' × ' + m[2] + ' eingebucht';
+            return msg;
+        }
+
+        async function submitBarcode(code) {
+            clearProductInfo();
+            lastBarcode = code;
+            showResult(code, 'Wird gesendet…', null);
+            const modeAtScan = currentMode;
+            let ok = false, bbMsg = null;
+            try {
+                const r = await fetch('/bb/action/scan', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: 'barcode=' + encodeURIComponent(code)
+                });
+                const d = await r.json();
+                ok = d.result && d.result.http_code === 200;
+                bbMsg = (d.data && d.data.result) || (d.result && d.result.result) || 'OK';
+            } catch (e) {
+                showResult(code, 'Fehler: Barcode Buddy nicht erreichbar', false);
+                return;
+            }
+            fetchMode(); // some scans (mode barcodes) change the mode
+
+            // ask Grocy about the product for German text, stock and picture
+            try {
+                const pr = await fetch('/grocy/stock/products/by-barcode/' + encodeURIComponent(code));
+                if (pr.ok) {
+                    const p = await pr.json();
+                    const name = p.product.name;
+                    const unit = (p.quantity_unit_stock && p.quantity_unit_stock.name) || '';
+                    let msg;
+                    if (modeAtScan in STOCK_MODE_TEXT) msg = name + ' ' + STOCK_MODE_TEXT[modeAtScan];
+                    else if (modeAtScan === 5) msg = name + ' auf den Einkaufszettel gesetzt';
+                    else msg = name;
+                    showResult(code, msg, ok);
+                    document.getElementById('result-stock').textContent =
+                        'Bestand: ' + p.stock_amount + ' ' + unit;
+                    if (p.product.picture_file_name) {
+                        try {
+                            productImg.src = '/grocy/files/productpictures/' +
+                                btoa(p.product.picture_file_name) + '?force_serve_as=picture';
+                            productImg.style.display = 'block';
+                        } catch (e) { /* filename not base64-encodable */ }
+                    }
+                    if (ok && (modeAtScan in STOCK_MODE_TEXT)) prepareUndo(p.product.id, modeAtScan === 2);
+                    return;
+                }
+                if (pr.status === 400 || pr.status === 404) {
+                    // unknown to Grocy: offer creating the product right here
+                    showResult(code, 'Unbekannter Barcode', false);
+                    openCreateModal(code);
+                    return;
+                }
+            } catch (e) { /* grocy unreachable - fall through to BB text */ }
+            showResult(code, translateBB(bbMsg), ok);
+        }
+
+        // --- create-product modal for unknown barcodes ---
+        const overlay = document.getElementById('modal-overlay');
+        const mName = document.getElementById('m-name');
+        const mGroup = document.getElementById('m-group');
+        const mGroupNew = document.getElementById('m-group-new');
+        const mUnit = document.getElementById('m-unit');
+        const mUnitNew = document.getElementById('m-unit-new');
+        const mLocation = document.getElementById('m-location');
+        const mLocationNew = document.getElementById('m-location-new');
+        const mStore = document.getElementById('m-store');
+        const mStoreNew = document.getElementById('m-store-new');
+        const mNote = document.getElementById('m-note');
+        const mOffStatus = document.getElementById('m-off-status');
+        const mSave = document.getElementById('m-save');
+        const mTitle = document.getElementById('m-title');
+        const mPicker = document.getElementById('m-picker');
+        const mForm = document.getElementById('m-form');
+        const mSearch = document.getElementById('m-search');
+        const mPlist = document.getElementById('m-plist');
+        let modalBarcode = null;
+        let modalMode = null;
+        let allProducts = [];
+
+        function fillOptions(sel, filter) {
+            const cfg = sel._cfg;
+            const prev = sel.value;
+            sel.innerHTML = '';
+            if (cfg.emptyLabel !== null && cfg.emptyLabel !== undefined) {
+                const o = document.createElement('option');
+                o.value = '';
+                o.textContent = cfg.emptyLabel;
+                sel.appendChild(o);
+            }
+            const f = (filter || '').trim().toLowerCase();
+            for (const r of cfg.rows) {
+                if (f && !r.name.toLowerCase().includes(f)) continue;
+                const o = document.createElement('option');
+                o.value = r.id;
+                o.textContent = r.name;
+                sel.appendChild(o);
+            }
+            if (cfg.newLabel) {
+                const o = document.createElement('option');
+                o.value = '__new';
+                o.textContent = cfg.newLabel;
+                sel.appendChild(o);
+            }
+            // keep the previous choice if it is still visible
+            if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
+            else if (!f && cfg.preferName) {
+                const hit = [...sel.options].find(o => o.textContent === cfg.preferName);
+                if (hit) sel.value = hit.value;
+            }
+        }
+
+        // Dropdowns with more than 20 entries get a live search field.
+        const SEARCH_THRESHOLD = 20;
+
+        function setupSelect(sel, rows, opts) {
+            rows.sort((a, b) => a.name.localeCompare(b.name, 'de'));
+            sel._cfg = { rows: rows, emptyLabel: opts.emptyLabel ?? null,
+                         newLabel: opts.newLabel, preferName: opts.preferName };
+            sel.value = '';
+            fillOptions(sel);
+            let si = sel.parentNode.querySelector('.opt-search');
+            if (rows.length > SEARCH_THRESHOLD) {
+                if (!si) {
+                    si = document.createElement('input');
+                    si.type = 'text';
+                    si.className = 'opt-search';
+                    si.placeholder = 'In der Liste suchen…';
+                    si.autocomplete = 'off';
+                    sel.parentNode.insertBefore(si, sel);
+                    si.addEventListener('input', () => fillOptions(sel, si.value));
+                }
+                si.value = '';
+                si.style.display = 'block';
+            } else if (si) {
+                si.style.display = 'none';
+                si.value = '';
+            }
+        }
+
+        async function openCreateModal(code) {
+            modalBarcode = code;
+            modalMode = currentMode;
+            // stage 1: pick an existing product; the form comes later
+            mTitle.textContent = 'Unbekannter Barcode';
+            mPicker.style.display = 'block';
+            mForm.style.display = 'none';
+            mSearch.value = '';
+            mPlist.innerHTML = '<div class="empty">Lade Produkte…</div>';
+            fetch('/grocy/objects/products')
+                .then(r => r.json())
+                .then(rows => {
+                    allProducts = rows.sort((a, b) => a.name.localeCompare(b.name, 'de'));
+                    renderPlist('');
+                })
+                .catch(() => { mPlist.innerHTML = '<div class="empty">Produkte nicht ladbar</div>'; });
+            document.getElementById('m-barcode').textContent = code;
+            document.getElementById('m-mhd-label').style.display =
+                modalMode === 2 ? 'block' : 'none';
+            document.getElementById('m-mhd').value = '';
+            mName.value = '';
+            mNote.value = '';
+            for (const input of [mGroupNew, mUnitNew, mLocationNew, mStoreNew]) {
+                input.value = '';
+                input.style.display = 'none';
+            }
+            mSave.disabled = false;
+
+            // load Grocy master data fresh (cheap; always current)
+            try {
+                const [groups, units, locations, stores] = await Promise.all([
+                    fetch('/grocy/objects/product_groups').then(r => r.json()),
+                    fetch('/grocy/objects/quantity_units').then(r => r.json()),
+                    fetch('/grocy/objects/locations').then(r => r.json()),
+                    fetch('/grocy/objects/shopping_locations').then(r => r.json()),
+                ]);
+                setupSelect(mGroup, groups, { emptyLabel: '— keine —', newLabel: '+ Neue Gruppe…' });
+                setupSelect(mUnit, units, { newLabel: '+ Neue Einheit…', preferName: 'Packung' });
+                setupSelect(mLocation, locations, { newLabel: '+ Neuer Standort…' });
+                setupSelect(mStore, stores, { emptyLabel: '— keins —', newLabel: '+ Neues Geschäft…' });
+            } catch (e) {
+                mOffStatus.textContent = 'Grocy-Stammdaten nicht erreichbar.';
+            }
+            overlay.classList.add('open');
+
+            // Open Food Facts lookup for real EANs
+            if (/^\d{8,14}$/.test(code)) {
+                mOffStatus.textContent = 'Suche bei Open Food Facts…';
+                try {
+                    const r = await fetch('https://world.openfoodfacts.org/api/v2/product/' +
+                        code + '.json?fields=product_name,product_name_de,brands,quantity,nutriscore_grade');
+                    const d = await r.json();
+                    if (d.status === 1 && d.product) {
+                        const p = d.product;
+                        const brand = (p.brands || '').split(',')[0].trim();
+                        const name = p.product_name_de || p.product_name || '';
+                        mName.value = name + (brand && name && !name.includes(brand) ? ' (' + brand + ')' : '');
+                        const bits = [];
+                        if (p.quantity) bits.push('Menge: ' + p.quantity);
+                        const ns = (p.nutriscore_grade || '').toUpperCase();
+                        if (ns && ns !== 'UNKNOWN' && ns !== 'NOT-APPLICABLE') bits.push('Nutri-Score: ' + ns);
+                        mNote.value = bits.join(' · ');
+                        mOffStatus.textContent = '✓ Bei Open Food Facts gefunden — Angaben prüfen und ergänzen.';
+                    } else {
+                        mOffStatus.textContent = 'Kein Open-Food-Facts-Treffer — bitte manuell ausfüllen.';
+                    }
+                } catch (e) {
+                    mOffStatus.textContent = 'Open Food Facts nicht erreichbar — bitte manuell ausfüllen.';
+                }
+            } else {
+                mOffStatus.textContent = '';
+            }
+            mName.focus();
+        }
+
+        // show the accompanying text input when "+ Neu…" is selected
+        for (const [sel, input] of [[mGroup, mGroupNew], [mUnit, mUnitNew],
+                                    [mLocation, mLocationNew], [mStore, mStoreNew]]) {
+            sel.addEventListener('change', () => {
+                input.style.display = sel.value === '__new' ? 'block' : 'none';
+                if (sel.value === '__new') input.focus();
+            });
+        }
+
+        // returns the selected id, creating the entity first if "+ Neu…"
+        // was chosen; '' when nothing is selected (optional fields)
+        async function resolveId(sel, input, endpoint, fieldName) {
+            if (sel.value !== '__new') return sel.value;
+            const n = input.value.trim();
+            if (!n) {
+                input.focus();
+                throw new Error('Bitte einen Namen für ' + fieldName + ' eingeben');
+            }
+            const r = await fetch('/grocy/objects/' + endpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: n })
+            });
+            if (!r.ok) throw new Error(fieldName + ' anlegen fehlgeschlagen (HTTP ' + r.status + ')');
+            return (await r.json()).created_object_id;
+        }
+
+        document.getElementById('m-cancel').onclick = () => overlay.classList.remove('open');
+        document.getElementById('m-picker-cancel').onclick = () => overlay.classList.remove('open');
+        document.getElementById('m-create-new').onclick = () => {
+            mPicker.style.display = 'none';
+            mForm.style.display = 'block';
+            mTitle.textContent = 'Neues Produkt anlegen';
+            mName.focus();
+        };
+        mSearch.addEventListener('input', () => renderPlist(mSearch.value));
+
+        function renderPlist(filter) {
+            const f = (filter || '').trim().toLowerCase();
+            mPlist.innerHTML = '';
+            const hits = allProducts.filter(p => !f || p.name.toLowerCase().includes(f));
+            if (!hits.length) {
+                mPlist.innerHTML = '<div class="empty">Kein Produkt gefunden</div>';
+                return;
+            }
+            for (const p of hits) {
+                const b = document.createElement('button');
+                b.textContent = p.name;
+                b.onclick = () => pickExisting(p);
+                mPlist.appendChild(b);
+            }
+        }
+
+        // German verb per mode for the result card
+        const MODE_VERB = { 0: 'verbraucht', 1: 'als verdorben ausgebucht', 2: 'eingebucht',
+                            3: 'geöffnet', 5: 'auf den Einkaufszettel gesetzt',
+                            6: 'komplett verbraucht' };
+
+        // Book directly in Grocy (Barcode Buddy's barcode cache would not
+        // know a just-linked barcode). Returns true if a booking happened.
+        async function bookByMode(pid, mode) {
+            const post = (path, body) => fetch('/grocy/stock/' + path, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+            if (mode === 2) return (await post('products/' + pid + '/add',
+                { amount: 1, transaction_type: 'purchase', best_before_date: '2999-12-31' })).ok;
+            if (mode === 0 || mode === 1) return (await post('products/' + pid + '/consume',
+                { amount: 1, transaction_type: 'consume', spoiled: mode === 1 })).ok;
+            if (mode === 3) return (await post('products/' + pid + '/open', { amount: 1 })).ok;
+            if (mode === 6) {
+                const s = await (await fetch('/grocy/stock/products/' + pid)).json();
+                if (!(s.stock_amount > 0)) return false;
+                return (await post('products/' + pid + '/consume',
+                    { amount: s.stock_amount, transaction_type: 'consume' })).ok;
+            }
+            if (mode === 5) return (await post('shoppinglist/add-product',
+                { product_id: pid, list_id: 1, product_amount: 1 })).ok;
+            return false;
+        }
+
+        async function pickExisting(p) {
+            overlay.classList.remove('open');
+            clearProductInfo();
+            lastBarcode = modalBarcode;
+            showResult(modalBarcode, 'Verknüpfe mit ' + p.name + '…', null);
+            try {
+                const br = await fetch('/grocy/objects/product_barcodes', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ barcode: modalBarcode, product_id: p.id,
+                                           qu_id: p.qu_id_stock, amount: 1 })
+                });
+                if (!br.ok) throw new Error('Barcode verknüpfen: HTTP ' + br.status);
+                const booked = await bookByMode(p.id, modalMode);
+                let msg = p.name + ' — Barcode verknüpft';
+                if (booked && MODE_VERB[modalMode]) msg = p.name + ' ' + MODE_VERB[modalMode];
+                else if (!booked && MODE_VERB[modalMode]) msg += ', Buchung fehlgeschlagen (kein Bestand?)';
+                showResult(modalBarcode, msg, booked || !(modalMode in MODE_VERB) ? true : false);
+                const pr = await fetch('/grocy/stock/products/' + p.id);
+                if (pr.ok) {
+                    const d = await pr.json();
+                    const unit = (d.quantity_unit_stock && d.quantity_unit_stock.name) || '';
+                    document.getElementById('result-stock').textContent =
+                        'Bestand: ' + d.stock_amount + ' ' + unit;
+                    if (d.product.picture_file_name) {
+                        try {
+                            productImg.src = '/grocy/files/productpictures/' +
+                                btoa(d.product.picture_file_name) + '?force_serve_as=picture';
+                            productImg.style.display = 'block';
+                        } catch (e) {}
+                    }
+                }
+                if (booked && (modalMode in STOCK_MODE_TEXT)) prepareUndo(p.id, modalMode === 2);
+            } catch (e) {
+                showResult(modalBarcode, 'Fehler: ' + (e.message || e), false);
+            }
+        }
+
+        mSave.onclick = async () => {
+            const name = mName.value.trim();
+            if (!name) { mName.focus(); return; }
+            mSave.disabled = true;
+            try {
+                const groupId = await resolveId(mGroup, mGroupNew, 'product_groups', 'die Produktgruppe');
+                const qu = Number(await resolveId(mUnit, mUnitNew, 'quantity_units', 'die Mengeneinheit'));
+                const locId = Number(await resolveId(mLocation, mLocationNew, 'locations', 'den Standort'));
+                const storeId = await resolveId(mStore, mStoreNew, 'shopping_locations', 'das Geschäft');
+                const payload = {
+                    name: name,
+                    location_id: locId,
+                    qu_id_purchase: qu, qu_id_stock: qu, qu_id_consume: qu, qu_id_price: qu,
+                };
+                if (groupId) payload.product_group_id = Number(groupId);
+                if (storeId) payload.shopping_location_id = Number(storeId);
+                if (mNote.value.trim()) payload.description = '<p>' + mNote.value.trim() + '</p>';
+                const pres = await fetch('/grocy/objects/products', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                if (!pres.ok) throw new Error('Produkt anlegen: HTTP ' + pres.status);
+                const pid = (await pres.json()).created_object_id;
+                const bres = await fetch('/grocy/objects/product_barcodes', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ barcode: modalBarcode, product_id: Number(pid), qu_id: qu, amount: 1 })
+                });
+                if (!bres.ok) throw new Error('Barcode verknüpfen: HTTP ' + bres.status);
+
+                // Book the stock ourselves via Grocy. Barcode Buddy caches
+                // Grocy's barcodes, so re-sending the scan right after
+                // creating the product silently does nothing.
+                let booked = false;
+                if (modalMode === 2) {
+                    const mhd = document.getElementById('m-mhd').value;
+                    const sres = await fetch('/grocy/stock/products/' + pid + '/add', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            amount: 1,
+                            transaction_type: 'purchase',
+                            best_before_date: mhd || '2999-12-31',
+                        })
+                    });
+                    if (!sres.ok) throw new Error('Einbuchen: HTTP ' + sres.status);
+                    booked = true;
+                }
+                overlay.classList.remove('open');
+
+                // result card straight from Grocy, no BB round-trip
+                clearProductInfo();
+                lastBarcode = modalBarcode;
+                showResult(modalBarcode, name + (booked ? ' angelegt und eingebucht' : ' angelegt'), true);
+                try {
+                    const pr = await fetch('/grocy/stock/products/by-barcode/' +
+                        encodeURIComponent(modalBarcode));
+                    if (pr.ok) {
+                        const p = await pr.json();
+                        const unit = (p.quantity_unit_stock && p.quantity_unit_stock.name) || '';
+                        document.getElementById('result-stock').textContent =
+                            'Bestand: ' + p.stock_amount + ' ' + unit;
+                    }
+                } catch (e) { /* card stays without stock line */ }
+                if (booked) prepareUndo(Number(pid), true);
+            } catch (e) {
+                mOffStatus.textContent = 'Fehler beim Speichern: ' + (e.message || e);
+                mSave.disabled = false;
+            }
+        };
+
+        async function prepareUndo(productId, offerMhd) {
+            // the newest journal row for this product right after our scan
+            // is our booking (small race with other simultaneous scanners
+            // accepted in a household setting)
+            try {
+                const r = await fetch('/grocy/objects/stock_log?query%5B%5D=product_id%3D' +
+                    productId + '&order=id%3Adesc&limit=1');
+                const rows = await r.json();
+                if (rows.length && rows[0].undone == 0) {
+                    lastTxId = rows[0].transaction_id;
+                    undoBtn.style.display = 'block';
+                    undoBtn.disabled = false;
+                    undoBtn.textContent = '↩ Rückgängig machen';
+                    if (offerMhd) {
+                        // find the matching stock entry for the MHD quick edit
+                        const er = await fetch('/grocy/stock/products/' + productId + '/entries');
+                        const entry = (await er.json()).find(e => e.stock_id === rows[0].stock_id);
+                        if (entry) {
+                            lastEntry = entry;
+                            mhdInput.value = entry.best_before_date === '2999-12-31'
+                                ? '' : entry.best_before_date;
+                            mhdSave.disabled = false;
+                            mhdSave.textContent = 'MHD speichern';
+                            mhdRow.classList.add('show');
+                        }
+                    }
+                }
+            } catch (e) { /* no undo offered */ }
+        }
+
+        mhdSave.onclick = async () => {
+            if (!lastEntry) return;
+            mhdSave.disabled = true;
+            try {
+                const r = await fetch('/grocy/stock/entry/' + lastEntry.id, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        amount: lastEntry.amount,
+                        best_before_date: mhdInput.value || '2999-12-31',
+                        location_id: lastEntry.location_id,
+                        open: lastEntry.open == 1,
+                        price: lastEntry.price || 0,
+                        purchased_date: lastEntry.purchased_date,
+                    })
+                });
+                if (r.ok) {
+                    mhdSave.textContent = 'Gespeichert ✓';
+                } else {
+                    mhdSave.textContent = 'Fehler (HTTP ' + r.status + ')';
+                    mhdSave.disabled = false;
+                }
+            } catch (e) {
+                mhdSave.disabled = false;
+            }
+        };
+
+        undoBtn.onclick = async () => {
+            if (!lastTxId) return;
+            undoBtn.disabled = true;
+            try {
+                const r = await fetch('/grocy/stock/transactions/' + lastTxId + '/undo',
+                    { method: 'POST' });
+                if (r.ok) {
+                    undoBtn.style.display = 'none';
+                    document.getElementById('result-msg').textContent = 'Rückgängig gemacht ✓';
+                    result.className = 'show ok';
+                    // refresh the stock line
+                    const pr = await fetch('/grocy/stock/products/by-barcode/' +
+                        encodeURIComponent(lastBarcode));
+                    if (pr.ok) {
+                        const p = await pr.json();
+                        const unit = (p.quantity_unit_stock && p.quantity_unit_stock.name) || '';
+                        document.getElementById('result-stock').textContent =
+                            'Bestand: ' + p.stock_amount + ' ' + unit;
+                    }
+                } else {
+                    undoBtn.disabled = false;
+                    document.getElementById('result-msg').textContent =
+                        'Rückgängig machen fehlgeschlagen (HTTP ' + r.status + ')';
+                }
+            } catch (e) {
+                undoBtn.disabled = false;
+            }
+        };
+
+        function showResult(code, msg, ok) {
+            document.getElementById('result-code').textContent = code;
+            document.getElementById('result-msg').textContent = msg;
+            result.className = 'show ' + (ok === null ? '' : ok ? 'ok' : 'err');
+            result.classList.add('show');
+        }
+
+        function submitManual() {
+            const input = document.getElementById('manual-input');
+            const v = input.value.trim();
+            if (!v) return;
+            input.value = '';
+            submitBarcode(v);
+        }
+        document.getElementById('manual-input').addEventListener('keydown', e => {
+            if (e.key === 'Enter') submitManual();
+        });
+    </script>
+</body>
+</html>

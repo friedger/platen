@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Inventar Barcode Generator</title>
+    <!-- JsBarcode Library (vendored so the page works without internet) -->
+    <script src="jsbarcode.all.min.js"></script>
+    <style>
+        :root {
+            --primary: #4a90e2;
+            --bg: #f4f7f6;
+            --text: #333;
+            --white: #ffffff;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            height: 100vh;
+            width: 100vw;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 15px;
+            overflow: hidden; /* Strict fit on screen: no scrolling allowed */
+        }
+
+        /* OBERER BEREICH: Titel, Fullscreen Button & Hauptkategorien */
+        .top-section {
+            flex-shrink: 0;
+            width: 100%;
+            max-width: 800px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .header-title-container {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+        }
+
+        h1 {
+            font-size: 1.4rem;
+            color: var(--text);
+        }
+
+        .fullscreen-btn {
+            background: var(--white);
+            border: 1px solid #d1d9e0;
+            padding: 5px 10px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 1.2rem;
+            font-weight: 600;
+            color: var(--text);
+            transition: all 0.2s;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+        }
+
+        .fullscreen-btn:hover {
+            background: var(--primary);
+            color: white;
+            border-color: var(--primary);
+        }
+
+        /* At most 2 rows of categories; scroll horizontally if a row is too wide. */
+        .category-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+            width: 100%;
+            max-width: 100%;
+            overflow-x: auto;
+            overflow-y: hidden;
+        }
+
+        .category-row {
+            display: flex;
+            gap: 8px;
+            flex-wrap: nowrap;
+        }
+
+        .category-card {
+            background: var(--white);
+            padding: 8px 14px;
+            border-radius: 8px;
+            text-align: center;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.08);
+            cursor: pointer;
+            transition: all 0.2s;
+            border: 2px solid transparent;
+            font-weight: 600;
+            font-size: 0.9rem;
+        }
+
+        .category-card:hover, .category-card.active {
+            border-color: var(--primary);
+            background-color: #eaf2fb;
+        }
+
+        /* Spacer und items-section (flex 1 : 2) legen die Position der Barcode-Box
+           fest; da beide flex-basiert sind, wandert die Box nicht, wenn die
+           Artikelliste erscheint oder wechselt. */
+        .spacer {
+            flex: 1;
+        }
+
+        /* MITTE: Barcode-Box bleibt an ihrem Platz */
+        .barcode-zone {
+            flex-shrink: 0;
+            display: flex;
+            justify-content: center;
+            width: 100%;
+            max-width: 420px;
+        }
+
+        #result-area {
+            background: var(--white);
+            padding: 15px 20px;
+            border-radius: 16px;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.08);
+            text-align: center;
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+
+        #barcode-container {
+            margin-bottom: 5px;
+            width: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        #barcode {
+            max-width: 100%;
+            height: auto;
+            display: block;
+        }
+
+        .item-name-display {
+            font-size: 1.2rem;
+            font-weight: bold;
+            margin: 4px 0 6px 0;
+            color: var(--primary);
+            word-break: break-word;
+        }
+
+        /* ARTIKEL: direkt unter der Barcode-Box. Buttons füllen zuerst die Reihen
+           (Umbruch); passen sie nicht in den Bereich, wird vertikal gescrollt. */
+        .items-section {
+            flex: 2;
+            width: 100%;
+            max-width: 800px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding-top: 12px;
+            padding-bottom: 15px; /* 15px bottom buffer */
+            overflow-y: auto;
+            overflow-x: hidden;
+        }
+
+        #submenu {
+            width: 100%;
+            text-align: center;
+            display: none;
+        }
+
+        .submenu-title {
+            font-size: 0.8rem;
+            font-weight: 600;
+            margin-bottom: 6px;
+            color: #666;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .item-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            justify-content: center;
+            padding: 4px 8px;
+        }
+
+        .item-btn {
+            padding: 8px 14px;
+            background: var(--white);
+            border: 1px solid #d1d9e0;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 1.2rem;
+            font-weight: 500;
+            transition: all 0.2s;
+        }
+
+        .item-btn:hover {
+            background: var(--primary);
+            color: white;
+            border-color: var(--primary);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Oben: Header, Fullscreen Button & Kategorien -->
+    <div class="top-section">
+        <div class="header-title-container">
+            <h1>Inventar-Manager</h1>
+            <button class="fullscreen-btn" onclick="toggleFullscreen()">⛶ Vollbild</button>
+        </div>
+        <div class="category-container" id="category-container"></div>
+    </div>
+
+    <!-- Spacer hält die Barcode-Box an fester Position -->
+    <div class="spacer"></div>
+
+    <!-- Mitte: Barcode-Anzeige (bleibt an ihrem Platz) -->
+    <div class="barcode-zone">
+        <div id="result-area">
+            <div id="barcode-container">
+                <svg id="barcode"></svg>
+            </div>
+            <div class="item-name-display" id="selected-item-name">Produkt auswählen</div>
+        </div>
+    </div>
+
+    <!-- Direkt unter der Barcode-Box: Artikel-Buttons -->
+    <div class="items-section">
+        <div id="submenu">
+            <div class="submenu-title" id="submenu-title">Kategorie</div>
+            <div class="item-list" id="item-list"></div>
+        </div>
+    </div>
+
+    <script>
+        // Single source of truth: inventory.json (same file the mobile app fetches).
+        // Edit that file only; both website and app pick up the change.
+        let INVENTORY_DATA = {};
+
+        const categoryContainer = document.getElementById('category-container');
+        const submenuDiv = document.getElementById('submenu');
+        const itemList = document.getElementById('item-list');
+        const submenuTitle = document.getElementById('submenu-title');
+        const selectedNameDisplay = document.getElementById('selected-item-name');
+        const uniqueIdDisplay = document.getElementById('unique-id');
+
+        // Helper to reset the barcode back to initial placeholder state
+        function resetBarcodeToDefault() {
+            selectedNameDisplay.innerText = "Produkt auswählen";
+            if (uniqueIdDisplay) uniqueIdDisplay.innerText = "-";
+
+            JsBarcode("#barcode", "PRODUKT_WAEHLEN", {
+                format: "CODE128",
+                lineColor: "#ccc",
+                width: 2,
+                height: 70,
+                displayValue: false
+            });
+        }
+
+        function renderCategories() {
+            categoryContainer.innerHTML = '';
+            // Cap at 2 rows (split in half); wider rows scroll horizontally.
+            const keys = Object.keys(INVENTORY_DATA);
+            const half = Math.ceil(keys.length / 2);
+            const rows = [keys.slice(0, half), keys.slice(half)].filter(r => r.length > 0);
+            rows.forEach(rowKeys => {
+                const rowDiv = document.createElement('div');
+                rowDiv.className = 'category-row';
+                rowKeys.forEach(categoryKey => {
+                    const card = document.createElement('div');
+                    card.className = 'category-card';
+                    card.innerText = categoryKey;
+                    card.onclick = () => showSubmenu(categoryKey, card);
+                    rowDiv.appendChild(card);
+                });
+                categoryContainer.appendChild(rowDiv);
+            });
+        }
+
+        function showSubmenu(categoryKey, cardElement) {
+            document.querySelectorAll('.category-card').forEach(card => card.classList.remove('active'));
+            cardElement.classList.add('active');
+
+            // Reset barcode to start state when switching category
+            resetBarcodeToDefault();
+
+            submenuDiv.style.display = 'block';
+            submenuTitle.innerText = categoryKey;
+            
+            itemList.innerHTML = '';
+
+            INVENTORY_DATA[categoryKey].forEach(itemName => {
+                const btn = document.createElement('button');
+                btn.className = 'item-btn';
+                btn.innerText = itemName;
+                btn.onclick = () => generateBarcode(itemName);
+                itemList.appendChild(btn);
+            });
+        }
+
+        function generateBarcode(itemName) {
+            const barcodeValue = itemName
+                .toUpperCase()
+                .replace(/Ä/g, "AE")
+                .replace(/Ö/g, "OE")
+                .replace(/Ü/g, "UE")
+                .replace(/ß/g, "SS")
+                .replace(/\s+/g, "_");
+
+            selectedNameDisplay.innerText = itemName;
+            if (uniqueIdDisplay) uniqueIdDisplay.innerText = barcodeValue;
+
+            JsBarcode("#barcode", barcodeValue, {
+                format: "CODE128",
+                lineColor: "#000",
+                width: 2,
+                height: 70,
+                fontSize: 14,
+                textMargin: 0,
+                displayValue: true
+            });
+        }
+
+        function toggleFullscreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(err => {
+                    console.log(`Fullscreen activation failed: ${err.message}`);
+                });
+            } else {
+                if (document.exitFullscreen) {
+                    document.exitFullscreen();
+                }
+            }
+        }
+
+        // Initialize page setup
+        resetBarcodeToDefault();
+
+        // Single source of truth: inventory.json served next to this page
+        // (http://umbrel.local:8080/barcode/inventory.json — same URL the
+        // mobile app fetches). Edit site/barcode/inventory.json + deploy.
+        fetch('inventory.json', { cache: 'no-cache' })
+            .then(resp => {
+                if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                return resp.json();
+            })
+            .then(data => {
+                INVENTORY_DATA = data;
+                renderCategories();
+            })
+            .catch(err => {
+                selectedNameDisplay.innerText = "Fehler beim Laden";
+                if (uniqueIdDisplay) uniqueIdDisplay.innerText = String(err.message || err);
+            });
+    </script>
+</body>
+</html>

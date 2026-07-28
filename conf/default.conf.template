@@ -1,0 +1,29 @@
+# Template for the platen-web nginx config.
+#
+# deploy.sh renders this per server (filling in the API keys from
+# secrets/<server>.env) and rsyncs the result to the app's data/conf.
+# Never edit default.conf on a server -- the next deploy overwrites it.
+
+server {
+    listen 80;
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+
+${INVENTORY_BLOCK}
+
+    # Same-origin proxy to the Barcode Buddy API for the scan page
+    # (/scan/). BB sends no CORS headers, and proxying here keeps the
+    # API key out of the client-side JavaScript.
+    location /bb/ {
+        proxy_pass http://${BB_UPSTREAM}/api/;
+        proxy_set_header BBUDDY-API-KEY "${BB_API_KEY}";
+    }
+
+    # Same-origin proxy to the Grocy API for the scan page: product
+    # lookup by barcode, product pictures, transaction undo.
+    location /grocy/ {
+        proxy_pass http://${GROCY_UPSTREAM}/api/;
+        proxy_set_header GROCY-API-KEY "${GROCY_API_KEY}";
+    }
+}

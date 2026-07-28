@@ -1,0 +1,9 @@
+    # inventory.json lives on the master; this server proxies both the
+    # GET from /barcode/ and the PUT from the editor there, so every
+    # server and the mobile app see one shared list.
+    #
+    # INVENTORY_MASTER must be an IP (not a .local name): the nginx
+    # container resolves through Docker's DNS, which does not do mDNS.
+    location = /barcode/inventory.json {
+        proxy_pass ${INVENTORY_MASTER}/barcode/inventory.json;
+    }

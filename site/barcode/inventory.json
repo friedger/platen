@@ -1,0 +1,79 @@
+{
+  "🍎 Obst": [
+    "Apfel",
+    "Banane",
+    "Orange",
+    "Mango",
+    "Erdbeere",
+    "Ananas",
+    "Traube",
+    "Kiwi",
+    "Blaubeere",
+    "Birne",
+    "Pfirsich",
+    "Zitrone",
+    "Melone",
+    "Kirsche",
+    "Pflaume",
+    "Himbeere",
+    "Brombeere",
+    "Kaktusfeige",
+    "Papaya",
+    "Drachenfrucht",
+    "Nektariene"
+  ],
+  "🥦 Gemüse": [
+    "Karotte",
+    "Brokkoli",
+    "Spinat",
+    "Kartoffel",
+    "Tomate",
+    "Zwiebel",
+    "Gurke",
+    "Paprika",
+    "Knoblauch",
+    "Salat",
+    "Pilze",
+    "Blumenkohl",
+    "Zucchini",
+    "Auberginen",
+    "Kürbis",
+    "Spargel"
+  ],
+  "🥩 Fleisch": [
+    "Hähnchenbrust",
+    "Rindersteak",
+    "Schweinekotelett",
+    "Hackfleisch",
+    "Würstchen",
+    "Salami",
+    "Schinken"
+  ],
+  "🐟 Fisch": [
+    "Lachsfilet",
+    "Garnelen",
+    "Thunfisch",
+    "Kabeljau",
+    "Forelle"
+  ],
+  "🍓 Marmelade": [
+    "Erdbeermarmelade",
+    "Kirschmarmelade",
+    "Josterbeermarmelade",
+    "Aprikosenmarmelade",
+    "Mirabellenmarmelade",
+    "Brombeermarmelade",
+    "Johannisbeermarmelade"
+  ],
+  "🍞 Brot": [
+    "Weißbrot",
+    "Vollkornbrot"
+  ],
+  "🍪 Süßwaren": [
+    "Schokokekse"
+  ],
+  "❄️ Tiefkühl": [
+    "Tomaten-Paprika-Quiche",
+    "Nudeln mit Kohlrabi-Käsesoße"
+  ]
+}

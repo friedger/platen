@@ -1,0 +1,6 @@
+    # This server owns inventory.json (INVENTORY_ROLE=master). The
+    # editor (/barcode/edit/) saves by PUTting this one file; everything
+    # else stays read-only.
+    location = /barcode/inventory.json {
+        dav_methods PUT;
+    }

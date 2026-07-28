@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Inventar bearbeiten</title>
+    <style>
+        :root {
+            --primary: #4a90e2;
+            --danger: #e25c4a;
+            --bg: #f4f7f6;
+            --text: #333;
+            --white: #ffffff;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            max-width: 600px;
+            margin: 0 auto;
+            padding: 15px 15px 90px; /* room for sticky save bar */
+        }
+
+        header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 15px;
+        }
+        header h1 { font-size: 1.2rem; }
+        header a { color: var(--primary); text-decoration: none; font-size: 0.9rem; }
+
+        .category {
+            background: var(--white);
+            border-radius: 12px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+            padding: 12px;
+            margin-bottom: 14px;
+        }
+
+        .cat-head { display: flex; gap: 8px; margin-bottom: 10px; }
+
+        input[type=text] {
+            width: 100%;
+            font-size: 1rem;
+            padding: 10px 12px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            background: #fafafa;
+        }
+        .cat-head input { font-weight: 600; }
+        input:focus { outline: 2px solid var(--primary); background: var(--white); }
+
+        .item-row { display: flex; gap: 8px; margin-bottom: 8px; }
+
+        button {
+            font-size: 1rem;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .del-btn {
+            flex-shrink: 0;
+            width: 44px;
+            min-height: 44px;
+            background: #fbeae7;
+            color: var(--danger);
+            font-size: 1.1rem;
+        }
+
+        .add-btn {
+            width: 100%;
+            min-height: 44px;
+            background: #eaf2fc;
+            color: var(--primary);
+            font-weight: 600;
+            margin-top: 4px;
+        }
+        #add-cat { background: var(--primary); color: var(--white); margin-bottom: 14px; }
+
+        .warn {
+            color: var(--danger);
+            font-size: 0.8rem;
+            margin: -4px 0 8px;
+        }
+
+        .savebar {
+            position: fixed;
+            left: 0; right: 0; bottom: 0;
+            background: var(--white);
+            box-shadow: 0 -2px 8px rgba(0,0,0,0.12);
+            padding: 12px 15px calc(12px + env(safe-area-inset-bottom));
+        }
+        .savebar-inner { max-width: 600px; margin: 0 auto; display: flex; gap: 10px; align-items: center; }
+        #save-btn {
+            flex: 1;
+            min-height: 48px;
+            background: var(--primary);
+            color: var(--white);
+            font-weight: 600;
+            font-size: 1.05rem;
+        }
+        #save-btn:disabled { background: #b9cee8; cursor: default; }
+        #status { font-size: 0.9rem; min-width: 90px; text-align: right; }
+        #status.ok { color: #2e9e5b; }
+        #status.err { color: var(--danger); }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Inventar bearbeiten</h1>
+        <a href="../">Zur Barcode-Seite →</a>
+    </header>
+
+    <div id="categories"></div>
+    <button id="add-cat" class="add-btn">+ Kategorie hinzufügen</button>
+
+    <div class="savebar">
+        <div class="savebar-inner">
+            <button id="save-btn" disabled>Speichern</button>
+            <span id="status"></span>
+        </div>
+    </div>
+
+    <script>
+        // State: array instead of object so categories can be renamed
+        // freely without key collisions. Serialized back to the
+        // {"category": ["item", ...]} shape the barcode page and the
+        // mobile app expect.
+        let cats = [];
+        let dirty = false;
+
+        const catsDiv = document.getElementById('categories');
+        const saveBtn = document.getElementById('save-btn');
+        const statusEl = document.getElementById('status');
+
+        // The app shows a category's items without scrolling; more than
+        // 20 items per category breaks that layout.
+        const MAX_ITEMS = 20;
+
+        function markDirty() {
+            dirty = true;
+            saveBtn.disabled = false;
+            statusEl.textContent = '';
+            statusEl.className = '';
+        }
+
+        function render() {
+            catsDiv.innerHTML = '';
+            cats.forEach((cat, ci) => {
+                const box = document.createElement('div');
+                box.className = 'category';
+
+                const head = document.createElement('div');
+                head.className = 'cat-head';
+                const nameInput = document.createElement('input');
+                nameInput.type = 'text';
+                nameInput.value = cat.name;
+                nameInput.placeholder = 'Kategorie';
+                nameInput.oninput = () => { cat.name = nameInput.value; markDirty(); };
+                const delCat = document.createElement('button');
+                delCat.className = 'del-btn';
+                delCat.textContent = '✕';
+                delCat.onclick = () => {
+                    if (confirm(`Kategorie "${cat.name}" mit ${cat.items.length} Artikeln löschen?`)) {
+                        cats.splice(ci, 1);
+                        markDirty();
+                        render();
+                    }
+                };
+                head.append(nameInput, delCat);
+                box.appendChild(head);
+
+                if (cat.items.length > MAX_ITEMS) {
+                    const warn = document.createElement('div');
+                    warn.className = 'warn';
+                    warn.textContent = `⚠ Mehr als ${MAX_ITEMS} Artikel — passt nicht auf den App-Bildschirm.`;
+                    box.appendChild(warn);
+                }
+
+                cat.items.forEach((item, ii) => {
+                    const row = document.createElement('div');
+                    row.className = 'item-row';
+                    const input = document.createElement('input');
+                    input.type = 'text';
+                    input.value = item;
+                    input.placeholder = 'Artikel';
+                    input.oninput = () => { cat.items[ii] = input.value; markDirty(); };
+                    const del = document.createElement('button');
+                    del.className = 'del-btn';
+                    del.textContent = '✕';
+                    del.onclick = () => { cat.items.splice(ii, 1); markDirty(); render(); };
+                    row.append(input, del);
+                    box.appendChild(row);
+                });
+
+                const addItem = document.createElement('button');
+                addItem.className = 'add-btn';
+                addItem.textContent = '+ Artikel';
+                addItem.onclick = () => {
+                    cat.items.push('');
+                    markDirty();
+                    render();
+                    // Focus the freshly added (last) item input of this category.
+                    document.querySelectorAll('.category')[ci]
+                        ?.querySelector('.item-row:last-of-type input')?.focus();
+                };
+                box.appendChild(addItem);
+
+                catsDiv.appendChild(box);
+            });
+        }
+
+        document.getElementById('add-cat').onclick = () => {
+            cats.push({ name: '', items: [] });
+            markDirty();
+            render();
+            document.querySelector('.category:last-of-type .cat-head input')?.focus();
+            document.querySelector('.category:last-of-type')?.scrollIntoView({ block: 'center' });
+        };
+
+        function serialize() {
+            const out = {};
+            cats.forEach(cat => {
+                const name = cat.name.trim();
+                const items = cat.items.map(i => i.trim()).filter(Boolean);
+                if (name) out[name] = items;
+            });
+            return out;
+        }
+
+        saveBtn.onclick = () => {
+            saveBtn.disabled = true;
+            statusEl.textContent = 'Speichere…';
+            statusEl.className = '';
+            fetch('../inventory.json', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(serialize(), null, 2) + '\n'
+            })
+            .then(resp => {
+                if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                dirty = false;
+                statusEl.textContent = 'Gespeichert ✓';
+                statusEl.className = 'ok';
+            })
+            .catch(err => {
+                saveBtn.disabled = false;
+                statusEl.textContent = 'Fehler: ' + (err.message || err);
+                statusEl.className = 'err';
+            });
+        };
+
+        window.addEventListener('beforeunload', e => {
+            if (dirty) e.preventDefault();
+        });
+
+        fetch('../inventory.json', { cache: 'no-cache' })
+            .then(resp => {
+                if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                return resp.json();
+            })
+            .then(data => {
+                cats = Object.entries(data).map(([name, items]) => ({ name, items: [...items] }));
+                render();
+            })
+            .catch(err => {
+                statusEl.textContent = 'Fehler beim Laden: ' + (err.message || err);
+                statusEl.className = 'err';
+            });
+    </script>
+</body>
+</html>

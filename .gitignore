@@ -1,0 +1,7 @@
+# Per-server API keys -- never commit these. See secrets/example.env.
+secrets/*.env
+!secrets/example.env
+
+# The umbrel app store definition is its own repo:
+# https://github.com/friedger/platen-umbrel-store
+umbrel-store/
