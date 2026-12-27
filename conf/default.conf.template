@@ -12,16 +12,10 @@ server {
 
 ${INVENTORY_BLOCK}
 
-    # Same-origin proxy to the Barcode Buddy API for the scan page
-    # (/scan/). BB sends no CORS headers, and proxying here keeps the
-    # API key out of the client-side JavaScript.
-    location /bb/ {
-        proxy_pass http://${BB_UPSTREAM}/api/;
-        proxy_set_header BBUDDY-API-KEY "${BB_API_KEY}";
-    }
-
-    # Same-origin proxy to the Grocy API for the scan page: product
-    # lookup by barcode, product pictures, transaction undo.
+    # Same-origin proxy to the Grocy API for the scan page (/scan/):
+    # product lookup by barcode, bookings, product pictures, transaction
+    # undo. Proxying here keeps the API key out of the client-side
+    # JavaScript.
     location /grocy/ {
         proxy_pass http://${GROCY_UPSTREAM}/api/;
         proxy_set_header GROCY-API-KEY "${GROCY_API_KEY}";

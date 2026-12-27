@@ -374,7 +374,9 @@
 
 
     <script>
-        // Barcode Buddy modes (see BB openapi: STATE_*)
+        // What a scan does. The ids are Barcode Buddy's old STATE_* values,
+        // kept so a mode stored on a phone survives the switch to booking
+        // in Grocy directly.
         const MODES = {
             0: { name: 'Verbrauchen',            color: '#4a90e2' },
             1: { name: 'Verbrauchen (verdorben)', color: '#8e44ad' },
@@ -384,7 +386,12 @@
             6: { name: 'Alles verbrauchen',      color: '#e25c4a' },
             5: { name: 'Einkaufszettel',         color: '#16a085' },
         };
-        let currentMode = null;
+        // The mode belongs to this device and survives a page reload. It
+        // used to live in Barcode Buddy, which reset it to "Verbrauchen"
+        // ten minutes after it was set -- scans after that silently booked
+        // the wrong way round.
+        const MODE_KEY = 'platen-scan-mode';
+        let currentMode = 0;
         let stream = null;
         let scanning = false;
 
@@ -405,25 +412,19 @@
                 b.classList.toggle('active', Number(b.dataset.mode) === currentMode));
         }
 
-        async function fetchMode() {
-            try {
-                const r = await fetch('/bb/state/getmode');
-                const d = await r.json();
-                currentMode = d.data.mode;
-                renderMode();
-            } catch (e) {
-                modeName.textContent = 'Barcode Buddy nicht erreichbar';
-                banner.style.background = '#777';
-            }
+        function saveMode() {
+            try { localStorage.setItem(MODE_KEY, String(currentMode)); } catch (e) { /* private mode */ }
         }
 
-        async function setMode(m) {
-            await fetch('/bb/state/setmode', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                body: 'state=' + m
-            });
+        function restoreMode() {
+            let saved = null;
+            try { saved = localStorage.getItem(MODE_KEY); } catch (e) { return; }
+            if (saved !== null && MODES[Number(saved)]) currentMode = Number(saved);
+        }
+
+        function setMode(m) {
             currentMode = m;
+            saveMode();
             renderMode();
             picker.classList.remove('open');
         }
@@ -438,8 +439,8 @@
             b.onclick = () => setMode(Number(id));
             picker.appendChild(b);
         }
-        fetchMode();
-        setInterval(fetchMode, 15000); // stay in sync if mode is changed elsewhere
+        restoreMode();
+        renderMode();
 
         // --- scanning: one barcode per activation, camera stops afterwards ---
         const detectorSupported = 'BarcodeDetector' in window;
@@ -530,16 +531,65 @@
             }
         }
 
-        // --- submitting to Barcode Buddy, enriching via Grocy ---
-        // German verbs per mode; these modes book a stock transaction
-        // that can be undone.
-        const STOCK_MODE_TEXT = {
-            0: 'verbraucht',
-            1: 'als verdorben ausgebucht',
-            2: 'eingebucht',
-            3: 'geöffnet',
-            6: 'komplett verbraucht',
-        };
+        // --- booking the scan in Grocy ---
+        // German verb per mode for the result card; a mode listed here books
+        // something, the others only look the product up.
+        const MODE_VERB = { 0: 'verbraucht', 1: 'als verdorben ausgebucht', 2: 'eingebucht',
+                            3: 'geöffnet', 5: 'auf den Einkaufszettel gesetzt',
+                            6: 'komplett verbraucht' };
+        // Of those, the ones that book a stock transaction, which can be undone.
+        const STOCK_MODES = [0, 1, 2, 3, 6];
+        const NO_EXPIRY = '2999-12-31';
+
+        const post = (path, body) => fetch('/grocy/stock/' + path, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        });
+
+        // Grocy dates the purchase from today plus the product's default
+        // shelf life; -1 means it keeps forever. Without a default there is
+        // nothing to go on, so the entry gets no expiry and the date field
+        // on the result card is the place to correct it.
+        function dueDate(product) {
+            const days = Number((product && product.default_best_before_days) || 0);
+            if (days === -1 || days === 0) return NO_EXPIRY;
+            const d = new Date();
+            d.setDate(d.getDate() + days);
+            // local date parts, not toISOString(): west of UTC that would
+            // still be yesterday, east of it already tomorrow
+            const pad = n => String(n).padStart(2, '0');
+            return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+        }
+
+        // Carry out one scan. Returns true if something was actually booked.
+        async function bookByMode(pid, mode, amount = 1, product = null) {
+            if (mode === 2) {
+                const ok = (await post('products/' + pid + '/add', {
+                    amount: amount,
+                    transaction_type: 'purchase',
+                    best_before_date: dueDate(product),
+                })).ok;
+                // what was bought is no longer wanted; mirrors Barcode
+                // Buddy's SHOPPINGLIST_REMOVE, which was on by default
+                if (ok) await post('shoppinglist/remove-product',
+                    { product_id: pid, list_id: 1, product_amount: amount });
+                return ok;
+            }
+            if (mode === 0 || mode === 1) return (await post('products/' + pid + '/consume',
+                { amount: amount, transaction_type: 'consume', spoiled: mode === 1 })).ok;
+            if (mode === 3) return (await post('products/' + pid + '/open', { amount: amount })).ok;
+            if (mode === 6) {
+                const s = await (await fetch('/grocy/stock/products/' + pid)).json();
+                if (!(s.stock_amount > 0)) return false;
+                return (await post('products/' + pid + '/consume',
+                    { amount: s.stock_amount, transaction_type: 'consume' })).ok;
+            }
+            if (mode === 5) return (await post('shoppinglist/add-product',
+                { product_id: pid, list_id: 1, product_amount: amount })).ok;
+            return false;
+        }
+
         const undoBtn = document.getElementById('undo-btn');
         const productImg = document.getElementById('product-img');
         const mhdRow = document.getElementById('mhd-row');
@@ -559,71 +609,93 @@
             document.getElementById('result-stock').textContent = '';
         }
 
-        // Barcode Buddy answers in English; translate the common cases.
-        function translateBB(msg) {
-            if (!msg) return 'OK';
-            if (/unknown|look|not found|saved/i.test(msg))
-                return 'Unbekannter Barcode — in Barcode Buddy zur Zuordnung gespeichert';
-            let m = msg.match(/Removing (\S+) (.+?) from stock/i);
-            if (m) return m[1] + ' × ' + m[2] + ' ausgebucht';
-            m = msg.match(/Adding (\S+) (.+?) to stock/i);
-            if (m) return m[1] + ' × ' + m[2] + ' eingebucht';
-            return msg;
+        function productDetails(code) {
+            return fetch('/grocy/stock/products/by-barcode/' + encodeURIComponent(code));
+        }
+
+        // How many stock units one scan of this barcode is worth. Grocy
+        // keeps the factor on the barcode (a six-pack barcode counts as 6),
+        // but its by-barcode endpoints ignore it, so apply it here. A factor
+        // in some other unit would need a unit conversion; count it as 1
+        // rather than book a wrong amount.
+        async function barcodeFactor(code, quIdStock) {
+            try {
+                const r = await fetch('/grocy/objects/product_barcodes?query%5B%5D=barcode%3D' +
+                    encodeURIComponent(code));
+                if (!r.ok) return 1;
+                const rows = await r.json();
+                const b = rows.find(row => row.barcode === code) || rows[0];
+                if (!b || !b.amount) return 1;
+                if (b.qu_id != null && Number(b.qu_id) !== Number(quIdStock)) return 1;
+                const f = Number(b.amount);
+                return f > 0 ? f : 1;
+            } catch (e) { return 1; }
+        }
+
+        function showProduct(p) {
+            const unit = (p.quantity_unit_stock && p.quantity_unit_stock.name) || '';
+            document.getElementById('result-stock').textContent =
+                'Bestand: ' + p.stock_amount + ' ' + unit;
+            if (p.product.picture_file_name) {
+                try {
+                    productImg.src = '/grocy/files/productpictures/' +
+                        btoa(p.product.picture_file_name) + '?force_serve_as=picture';
+                    productImg.style.display = 'block';
+                } catch (e) { /* filename not base64-encodable */ }
+            }
         }
 
         async function submitBarcode(code) {
             clearProductInfo();
             lastBarcode = code;
-            showResult(code, 'Wird gesendet…', null);
-            const modeAtScan = currentMode;
-            let ok = false, bbMsg = null;
+            showResult(code, 'Wird gesucht…', null);
+            const mode = currentMode;
+
+            let pr;
             try {
-                const r = await fetch('/bb/action/scan', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                    body: 'barcode=' + encodeURIComponent(code)
-                });
-                const d = await r.json();
-                ok = d.result && d.result.http_code === 200;
-                bbMsg = (d.data && d.data.result) || (d.result && d.result.result) || 'OK';
+                pr = await productDetails(code);
             } catch (e) {
-                showResult(code, 'Fehler: Barcode Buddy nicht erreichbar', false);
+                showResult(code, 'Fehler: Grocy nicht erreichbar', false);
                 return;
             }
-            fetchMode(); // some scans (mode barcodes) change the mode
+            if (pr.status === 400 || pr.status === 404) {
+                // unknown to Grocy: offer linking or creating the product here
+                showResult(code, 'Unbekannter Barcode', false);
+                openCreateModal(code);
+                return;
+            }
+            if (!pr.ok) {
+                showResult(code, 'Fehler bei der Produktsuche (HTTP ' + pr.status + ')', false);
+                return;
+            }
 
-            // ask Grocy about the product for German text, stock and picture
+            let p = await pr.json();
+            const name = p.product.name;
+            if (!(mode in MODE_VERB)) {   // "Bestand anzeigen": look up only
+                showResult(code, name, true);
+                showProduct(p);
+                return;
+            }
+
+            const amount = await barcodeFactor(code, p.product.qu_id_stock);
+            showResult(code, name + ' wird gebucht…', null);
+            let booked;
             try {
-                const pr = await fetch('/grocy/stock/products/by-barcode/' + encodeURIComponent(code));
-                if (pr.ok) {
-                    const p = await pr.json();
-                    const name = p.product.name;
-                    const unit = (p.quantity_unit_stock && p.quantity_unit_stock.name) || '';
-                    let msg;
-                    if (modeAtScan in STOCK_MODE_TEXT) msg = name + ' ' + STOCK_MODE_TEXT[modeAtScan];
-                    else if (modeAtScan === 5) msg = name + ' auf den Einkaufszettel gesetzt';
-                    else msg = name;
-                    showResult(code, msg, ok);
-                    document.getElementById('result-stock').textContent =
-                        'Bestand: ' + p.stock_amount + ' ' + unit;
-                    if (p.product.picture_file_name) {
-                        try {
-                            productImg.src = '/grocy/files/productpictures/' +
-                                btoa(p.product.picture_file_name) + '?force_serve_as=picture';
-                            productImg.style.display = 'block';
-                        } catch (e) { /* filename not base64-encodable */ }
-                    }
-                    if (ok && (modeAtScan in STOCK_MODE_TEXT)) prepareUndo(p.product.id, modeAtScan === 2);
-                    return;
-                }
-                if (pr.status === 400 || pr.status === 404) {
-                    // unknown to Grocy: offer creating the product right here
-                    showResult(code, 'Unbekannter Barcode', false);
-                    openCreateModal(code);
-                    return;
-                }
-            } catch (e) { /* grocy unreachable - fall through to BB text */ }
-            showResult(code, translateBB(bbMsg), ok);
+                booked = await bookByMode(p.product.id, mode, amount, p.product);
+            } catch (e) {
+                booked = false;
+            }
+            if (booked) {
+                const rr = await productDetails(code);
+                if (rr.ok) p = await rr.json();
+            }
+            const prefix = amount === 1 ? '' : amount + ' × ';
+            // consuming and opening need stock; buying never fails for that reason
+            const why = mode === 2 || mode === 5 ? '' : ' (kein Bestand?)';
+            showResult(code, booked ? prefix + name + ' ' + MODE_VERB[mode]
+                                    : name + ' — nicht gebucht' + why, booked);
+            showProduct(p);
+            if (booked && STOCK_MODES.includes(mode)) prepareUndo(p.product.id, mode === 2);
         }
 
         // --- create-product modal for unknown barcodes ---
@@ -837,35 +909,6 @@
             }
         }
 
-        // German verb per mode for the result card
-        const MODE_VERB = { 0: 'verbraucht', 1: 'als verdorben ausgebucht', 2: 'eingebucht',
-                            3: 'geöffnet', 5: 'auf den Einkaufszettel gesetzt',
-                            6: 'komplett verbraucht' };
-
-        // Book directly in Grocy (Barcode Buddy's barcode cache would not
-        // know a just-linked barcode). Returns true if a booking happened.
-        async function bookByMode(pid, mode) {
-            const post = (path, body) => fetch('/grocy/stock/' + path, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(body)
-            });
-            if (mode === 2) return (await post('products/' + pid + '/add',
-                { amount: 1, transaction_type: 'purchase', best_before_date: '2999-12-31' })).ok;
-            if (mode === 0 || mode === 1) return (await post('products/' + pid + '/consume',
-                { amount: 1, transaction_type: 'consume', spoiled: mode === 1 })).ok;
-            if (mode === 3) return (await post('products/' + pid + '/open', { amount: 1 })).ok;
-            if (mode === 6) {
-                const s = await (await fetch('/grocy/stock/products/' + pid)).json();
-                if (!(s.stock_amount > 0)) return false;
-                return (await post('products/' + pid + '/consume',
-                    { amount: s.stock_amount, transaction_type: 'consume' })).ok;
-            }
-            if (mode === 5) return (await post('shoppinglist/add-product',
-                { product_id: pid, list_id: 1, product_amount: 1 })).ok;
-            return false;
-        }
-
         async function pickExisting(p) {
             overlay.classList.remove('open');
             clearProductInfo();
@@ -879,26 +922,15 @@
                                            qu_id: p.qu_id_stock, amount: 1 })
                 });
                 if (!br.ok) throw new Error('Barcode verknüpfen: HTTP ' + br.status);
-                const booked = await bookByMode(p.id, modalMode);
+                // the barcode is linked with factor 1, so one scan is one unit
+                const booked = await bookByMode(p.id, modalMode, 1, p);
                 let msg = p.name + ' — Barcode verknüpft';
                 if (booked && MODE_VERB[modalMode]) msg = p.name + ' ' + MODE_VERB[modalMode];
                 else if (!booked && MODE_VERB[modalMode]) msg += ', Buchung fehlgeschlagen (kein Bestand?)';
                 showResult(modalBarcode, msg, booked || !(modalMode in MODE_VERB) ? true : false);
                 const pr = await fetch('/grocy/stock/products/' + p.id);
-                if (pr.ok) {
-                    const d = await pr.json();
-                    const unit = (d.quantity_unit_stock && d.quantity_unit_stock.name) || '';
-                    document.getElementById('result-stock').textContent =
-                        'Bestand: ' + d.stock_amount + ' ' + unit;
-                    if (d.product.picture_file_name) {
-                        try {
-                            productImg.src = '/grocy/files/productpictures/' +
-                                btoa(d.product.picture_file_name) + '?force_serve_as=picture';
-                            productImg.style.display = 'block';
-                        } catch (e) {}
-                    }
-                }
-                if (booked && (modalMode in STOCK_MODE_TEXT)) prepareUndo(p.id, modalMode === 2);
+                if (pr.ok) showProduct(await pr.json());
+                if (booked && STOCK_MODES.includes(modalMode)) prepareUndo(p.id, modalMode === 2);
             } catch (e) {
                 showResult(modalBarcode, 'Fehler: ' + (e.message || e), false);
             }
@@ -935,39 +967,27 @@
                 });
                 if (!bres.ok) throw new Error('Barcode verknüpfen: HTTP ' + bres.status);
 
-                // Book the stock ourselves via Grocy. Barcode Buddy caches
-                // Grocy's barcodes, so re-sending the scan right after
-                // creating the product silently does nothing.
+                // a new product has no default shelf life yet, so the date
+                // entered in the dialog is all there is to go on
                 let booked = false;
                 if (modalMode === 2) {
                     const mhd = document.getElementById('m-mhd').value;
-                    const sres = await fetch('/grocy/stock/products/' + pid + '/add', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            amount: 1,
-                            transaction_type: 'purchase',
-                            best_before_date: mhd || '2999-12-31',
-                        })
+                    const sres = await post('products/' + pid + '/add', {
+                        amount: 1,
+                        transaction_type: 'purchase',
+                        best_before_date: mhd || NO_EXPIRY,
                     });
                     if (!sres.ok) throw new Error('Einbuchen: HTTP ' + sres.status);
                     booked = true;
                 }
                 overlay.classList.remove('open');
 
-                // result card straight from Grocy, no BB round-trip
                 clearProductInfo();
                 lastBarcode = modalBarcode;
                 showResult(modalBarcode, name + (booked ? ' angelegt und eingebucht' : ' angelegt'), true);
                 try {
-                    const pr = await fetch('/grocy/stock/products/by-barcode/' +
-                        encodeURIComponent(modalBarcode));
-                    if (pr.ok) {
-                        const p = await pr.json();
-                        const unit = (p.quantity_unit_stock && p.quantity_unit_stock.name) || '';
-                        document.getElementById('result-stock').textContent =
-                            'Bestand: ' + p.stock_amount + ' ' + unit;
-                    }
+                    const pr = await productDetails(modalBarcode);
+                    if (pr.ok) showProduct(await pr.json());
                 } catch (e) { /* card stays without stock line */ }
                 if (booked) prepareUndo(Number(pid), true);
             } catch (e) {
@@ -995,7 +1015,7 @@
                         const entry = (await er.json()).find(e => e.stock_id === rows[0].stock_id);
                         if (entry) {
                             lastEntry = entry;
-                            mhdInput.value = entry.best_before_date === '2999-12-31'
+                            mhdInput.value = entry.best_before_date === NO_EXPIRY
                                 ? '' : entry.best_before_date;
                             mhdSave.disabled = false;
                             mhdSave.textContent = 'MHD speichern';
@@ -1015,7 +1035,7 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         amount: lastEntry.amount,
-                        best_before_date: mhdInput.value || '2999-12-31',
+                        best_before_date: mhdInput.value || NO_EXPIRY,
                         location_id: lastEntry.location_id,
                         open: lastEntry.open == 1,
                         price: lastEntry.price || 0,

@@ -1,8 +1,8 @@
 # platen
 
 The household web app served by the `platen-web` umbrel app: a landing
-page, the barcode/inventory list, and the scan page that talks to
-Barcode Buddy and Grocy.
+page, the barcode/inventory list, and the scan page that books
+in Grocy.
 
 ```
 site/     the whole site -- identical on every server
@@ -42,7 +42,7 @@ over privately once; everything else comes from git.
 1. Install the `platen-web` app on it from the community app store
    (`https://github.com/friedger/platen-umbrel-store`).
 2. `cp secrets/example.env secrets/<name>.env` and fill in the SSH host,
-   the app data dir, and that server's Barcode Buddy / Grocy API keys.
+   the app data dir, and that server's Grocy API key.
 3. Leave `INVENTORY_ROLE=replica` and point `INVENTORY_MASTER` at the
    master's **IP address** -- the nginx container resolves through
    Docker's DNS, which does not do mDNS, so a `.local` name fails there.

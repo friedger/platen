@@ -8,7 +8,7 @@
 #                            edited via /barcode/edit/)
 #   ./deploy.sh conf umbrel  print that server's rendered nginx config
 #
-# The site is identical on every server -- the pages talk to /bb/ and
+# The site is identical on every server -- the scan page talks to
 # /grocy/ same-origin. Only the nginx config differs, and it is rendered
 # per server from conf/*.template plus that server's secrets/<name>.env
 # (API keys, inventory role). Those env files are the one thing not in
@@ -21,7 +21,7 @@ cd "$(dirname "$0")"
 # password is asked at most once per host.
 SSH="ssh -o ControlMaster=auto -o ControlPath=/tmp/platen-ssh-%r@%h -o ControlPersist=30"
 
-VARS='${INVENTORY_BLOCK} ${INVENTORY_MASTER} ${BB_UPSTREAM} ${BB_API_KEY} ${GROCY_UPSTREAM} ${GROCY_API_KEY}'
+VARS='${INVENTORY_BLOCK} ${INVENTORY_MASTER} ${GROCY_UPSTREAM} ${GROCY_API_KEY}'
 
 die() { echo "error: $*" >&2; exit 1; }
 
@@ -46,7 +46,7 @@ load() {
     local name=$1
     [[ -f secrets/$name.env ]] || die "no secrets/$name.env (have: $(servers | tr '\n' ' '))"
     unset SSH_HOST APP_DATA HTTP_URL INVENTORY_ROLE INVENTORY_MASTER \
-          BB_UPSTREAM BB_API_KEY GROCY_UPSTREAM GROCY_API_KEY
+          GROCY_UPSTREAM GROCY_API_KEY
     set -a; source "secrets/$name.env"; set +a
     : "${SSH_HOST:?not set in secrets/$name.env}"
     : "${APP_DATA:?not set in secrets/$name.env}"

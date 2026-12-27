@@ -75,5 +75,43 @@
   "❄️ Tiefkühl": [
     "Tomaten-Paprika-Quiche",
     "Nudeln mit Kohlrabi-Käsesoße"
+  ],
+  "🌿 Gewürze": [
+    "Knoblauch"
+  ],
+  "🥧 Backen": [
+    "Weizengrieß",
+    "Dinkelmehl",
+    "Schokotropfen",
+    "Zucker, braun",
+    "Würfelzucker",
+    "Puderzucker",
+    "Erythrit",
+    "Puddingpulver",
+    "vanilleschote",
+    "schokostreusel",
+    "Kokosraspeln",
+    "Zitronenschalen",
+    "Lebensmittelfarbe (Rot)",
+    "Lebensmittelfarbe (Grün)",
+    "Lebensmittelfarbe (Blau)",
+    "Lebensmittelfarbe (Gelb)"
+  ],
+  "🌾 Getreide": [
+    "Couscous",
+    "Quinoa",
+    "Hirse",
+    "Grünkern",
+    "Buchweizen",
+    "Mandelmehl",
+    "Speisestärke",
+    "Paniermehl"
+  ],
+  "🫛 Hülsenfrüchte": [
+    "Rote Linsen",
+    "Weiße Bohnen"
+  ],
+  "🥫 Konserven": [
+    "Mango Chutney"
   ]
 }
