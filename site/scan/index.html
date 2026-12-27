@@ -1099,6 +1099,61 @@
         document.getElementById('manual-input').addEventListener('keydown', e => {
             if (e.key === 'Enter') submitManual();
         });
+
+        // --- hardware scanner (e.g. Zebra TC75x with DataWedge) ---
+        // DataWedge types the barcode as keystrokes into whatever has
+        // focus. We listen on the whole page instead of a text field, so
+        // no field has to be tapped first and the on-screen keyboard
+        // never opens: press the scan trigger and the code is sent.
+        //
+        // A scan is a burst of keys a few ms apart, normally ending in
+        // Enter (DataWedge "Send ENTER key"). Without the Enter suffix we
+        // submit once the burst has been quiet for SCAN_IDLE_MS.
+        const SCAN_GAP_MS = 100;    // longer pause between keys = new input
+        const SCAN_IDLE_MS = 200;   // no Enter: submit after this much quiet
+        const SCAN_MIN_LEN = 4;     // shorter bursts without Enter are ignored
+        let scanBuf = '';
+        let scanLast = 0;
+        let scanTimer = null;
+
+        function isTypingTarget(el) {
+            return el && (el.isContentEditable ||
+                ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
+        }
+
+        function flushScan(viaEnter) {
+            clearTimeout(scanTimer);
+            const code = scanBuf.trim();
+            scanBuf = '';
+            if (!code || (!viaEnter && code.length < SCAN_MIN_LEN)) return;
+            if (scanning) stopScan(); // a hardware scan wins over the camera
+            if (navigator.vibrate) navigator.vibrate(150);
+            submitBarcode(code);
+        }
+
+        document.addEventListener('keydown', e => {
+            // a focused field (manual entry, create-product form, MHD date)
+            // keeps its keys; the create-product dialog swallows scans
+            if (overlay.classList.contains('open')) return;
+            // a field of the just-closed dialog may still hold focus
+            if (overlay.contains(document.activeElement)) document.activeElement.blur();
+            if (isTypingTarget(document.activeElement)) return;
+            if (e.ctrlKey || e.altKey || e.metaKey) return;
+
+            const now = Date.now();
+            if (now - scanLast > SCAN_GAP_MS) scanBuf = '';
+            scanLast = now;
+
+            if (e.key === 'Enter') {
+                if (scanBuf) { e.preventDefault(); flushScan(true); }
+                return;
+            }
+            if (e.key.length !== 1) return; // Shift, trigger key, arrows, …
+            e.preventDefault();
+            scanBuf += e.key;
+            clearTimeout(scanTimer);
+            scanTimer = setTimeout(() => flushScan(false), SCAN_IDLE_MS);
+        });
     </script>
 </body>
 </html>

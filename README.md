@@ -59,3 +59,26 @@ show one list.
 The copy in the repo is only a seed for a fresh install and a backup;
 deploys never overwrite the live file. Run `./deploy.sh pull` now and
 then to refresh the backup.
+
+## Hardware scanner (Zebra TC75x)
+
+The scan page listens for keystrokes on the whole page, so a scanner
+that "types" the barcode works without tapping a field and without the
+on-screen keyboard: open `/scan/`, press the scan trigger, done.
+
+On the Zebra this needs DataWedge set to keystroke output for Chrome
+(DataWedge app → the profile used for Chrome, or Profile0):
+
+- **Barcode input**: enabled
+- **Keystroke output**: enabled
+  - *Key event options → Send characters as events*: **off** (with it
+    on, Chrome only delivers the characters to text fields)
+  - *Basic data formatting*: **Send data** on, **Send ENTER key** on
+- **Intent output**: off
+
+Without the ENTER suffix it still works -- the page sends the code
+200 ms after the last character -- but with ENTER it is immediate.
+
+Leave the page with no text field focused (tap an empty spot if the
+manual-entry field has the cursor). While the create-product dialog is
+open, scans are ignored.
