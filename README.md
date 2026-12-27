@@ -62,25 +62,23 @@ then to refresh the backup.
 
 ## Hardware scanner (Zebra TC75x)
 
-The scan page listens for keystrokes on the whole page, so a scanner
-that "types" the barcode works without tapping a field and without the
-on-screen keyboard: open `/scan/`, press the scan trigger, done.
+Open `/scan/`, press the scan trigger, done: no field has to be tapped
+and the on-screen keyboard stays closed. An invisible text field holds
+the cursor and takes the barcode.
 
-On the Zebra this needs DataWedge set to keystroke output for Chrome
-(DataWedge app → the profile used for Chrome, or Profile0):
+DataWedge needs a profile that covers Chrome (or Profile0) with:
 
 - **Barcode input**: enabled
 - **Keystroke output**: enabled
-  - *Key event options → Send characters as events*: **off** (with it
-    on, Chrome only delivers the characters to text fields)
-  - *Basic data formatting*: **Send data** on, **Send ENTER key** on
+  - *Basic data formatting*: **Send data** on; **Send ENTER key** is
+    optional -- without it the page sends the code 300 ms after the last
+    character
 - **Intent output**: off
 
-Without the ENTER suffix it still works -- the page sends the code
-200 ms after the last character -- but with ENTER it is immediate.
+Scanning with the cursor in the manual-entry field works too. Typing by
+hand there still needs Enter or "Senden". While the create-product
+dialog is open, scans are ignored.
 
-It also works with the cursor in the manual-entry field, but then the
-on-screen keyboard may open. Typing by hand there still needs Enter or
-"Senden". Keep DataWedge's *Inter-character delay* at 0, or the page
-takes a scan for typing. While the create-product dialog is open, scans
-are ignored.
+If a scan does nothing, open `/scan/?debug` on the device and scan: the
+box at the bottom lists what the browser receives. Nothing new in it
+means DataWedge is not sending to Chrome.

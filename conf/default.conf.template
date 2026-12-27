@@ -10,6 +10,13 @@ server {
     root /usr/share/nginx/html;
     index index.html;
 
+    # Without this, browsers guess how long a page stays fresh and phones
+    # can show an old version for days after a deploy. They now ask each
+    # time and get a cheap 304 if nothing changed.
+    location / {
+        add_header Cache-Control "no-cache";
+    }
+
 ${INVENTORY_BLOCK}
 
     # Same-origin proxy to the Grocy API for the scan page (/scan/):

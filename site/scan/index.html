@@ -244,6 +244,18 @@
         #m-save { background: var(--primary); color: var(--white); }
         #m-save:disabled { background: #b9cee8; }
 
+        #scan-catch {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            border: 0;
+            opacity: 0;
+            pointer-events: none;
+        }
+
         #manual {
             display: flex;
             gap: 8px;
@@ -309,6 +321,9 @@
         <button id="undo-btn">↩ Rückgängig machen</button>
     </div>
 
+    <input id="scan-catch" type="text" autocomplete="off" autocapitalize="off"
+           spellcheck="false" tabindex="-1" aria-label="Eingabe vom Barcodescanner">
+
     <div id="manual">
         <input id="manual-input" type="text" placeholder="Barcode manuell eingeben" autocomplete="off">
         <button onclick="submitManual()">Senden</button>
@@ -372,6 +387,31 @@
         </div>
     </div>
 
+    <script>
+        // /scan/?debug lists what the browser receives, to find out why a
+        // scanner does not work. A script of its own in old syntax, so it
+        // still reports errors if the browser cannot run the main one.
+        if (/[?&]debug/.test(location.search)) (function () {
+            var box = document.createElement('pre'), last = Date.now();
+            box.id = 'debug';
+            box.style.cssText = 'white-space:pre-wrap;word-break:break-all;font-size:12px;' +
+                'background:#222;color:#dfd;padding:8px;margin-top:10px;min-height:120px';
+            document.body.appendChild(box);
+            function log(text) {
+                var now = Date.now();
+                box.textContent = '+' + (now - last) + 'ms ' + text + '\n' + box.textContent;
+                last = now;
+            }
+            log('scan page 2026-12-27.3 | ' + navigator.userAgent);
+            window.addEventListener('error', function (e) { log('ERROR ' + e.message + ' line ' + e.lineno); });
+            ['keydown', 'input', 'focusin'].forEach(function (type) {
+                document.addEventListener(type, function (e) {
+                    log(type + ' ' + (e.key || e.inputType || '') + (e.keyCode ? ' (' + e.keyCode + ')' : '') +
+                        (e.data ? ' "' + e.data + '"' : '') + ' @' + (e.target.id || e.target.tagName));
+                }, true);
+            });
+        })();
+    </script>
 
     <script>
         // What a scan does. The ids are Barcode Buddy's old STATE_* values,
@@ -758,7 +798,7 @@
 
         function setupSelect(sel, rows, opts) {
             rows.sort((a, b) => a.name.localeCompare(b.name, 'de'));
-            sel._cfg = { rows: rows, emptyLabel: opts.emptyLabel ?? null,
+            sel._cfg = { rows: rows, emptyLabel: opts.emptyLabel === undefined ? null : opts.emptyLabel,
                          newLabel: opts.newLabel, preferName: opts.preferName };
             sel.value = '';
             fillOptions(sel);
@@ -1103,37 +1143,17 @@
         });
 
         // --- hardware scanner (e.g. Zebra TC75x with DataWedge) ---
-        // DataWedge types the barcode as keystrokes into whatever has
-        // focus. We listen on the whole page instead of a text field, so
-        // no field has to be tapped first and the on-screen keyboard
-        // never opens: press the scan trigger and the code is sent.
-        //
-        // A scan is a burst of keys a few ms apart, normally ending in
-        // Enter (DataWedge "Send ENTER key"). Without the Enter suffix we
-        // submit once the burst has been quiet for SCAN_IDLE_MS.
-        const SCAN_GAP_MS = 100;    // longer pause between keys = new input
-        const SCAN_IDLE_MS = 200;   // no Enter: submit after this much quiet
-        const SCAN_MIN_LEN = 4;     // shorter bursts without Enter are ignored
-        let scanBuf = '';
-        let scanLast = 0;
-        let scanTimer = null;
-        const FIELD_GAP_MS = 50;    // same for the manual field, where people type too
-        let fieldStart = '';        // what was in the field before the burst
-        let fieldLast = 0;
-        let fieldTimer = null;
-
-        function isTypingTarget(el) {
-            return el && (el.isContentEditable ||
-                ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
-        }
-
-        function flushScan(viaEnter) {
-            clearTimeout(scanTimer);
-            const code = scanBuf.trim();
-            scanBuf = '';
-            if (!code || (!viaEnter && code.length < SCAN_MIN_LEN)) return;
-            submitScan(code);
-        }
+        // DataWedge hands the barcode to whatever text field has the cursor,
+        // by default as one piece of text. With no field focused the page
+        // only sees a single "Unidentified" key and the code is lost. So an
+        // invisible field keeps the cursor whenever nobody is using another
+        // one. inputmode="none" keeps the on-screen keyboard closed.
+        const SCAN_IDLE_MS = 300;   // no Enter: submit after this much quiet
+        const SCAN_MIN_LEN = 4;     // shorter input without Enter is ignored
+        const scanCatch = document.getElementById('scan-catch');
+        const touchDevice = matchMedia('(pointer: coarse)').matches;
+        let catchTimer = null;
+        let quietTimer = null;
 
         function submitScan(code) {
             if (scanning) stopScan(); // a hardware scan wins over the camera
@@ -1141,14 +1161,84 @@
             submitBarcode(code);
         }
 
-        // With the cursor in the manual field the scan lands there, and
-        // without the Enter suffix it would just sit there. So a burst too
-        // fast for a person is submitted from the field as well. This looks
-        // at the text, not at keys, because the code may also arrive as one
-        // piece. The cursor stays put, ready for the next scan.
+        function isTypingTarget(el) {
+            return el && (el.isContentEditable ||
+                ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
+        }
+
+        function armScanner() {
+            if (overlay.classList.contains('open')) return;
+            // a field of the just-closed dialog may still hold focus
+            if (overlay.contains(document.activeElement)) document.activeElement.blur();
+            if (isTypingTarget(document.activeElement)) return;
+            // Chrome on Android (going by the 101 source) opens no text
+            // connection for a field that has inputmode="none" when it gets
+            // the cursor, and scanned text then goes nowhere. So focus it as a
+            // normal field and turn the keyboard off once Chrome has seen that.
+            clearTimeout(quietTimer);
+            scanCatch.inputMode = '';
+            scanCatch.focus({ preventScroll: true });
+            requestAnimationFrame(() => {
+                clearTimeout(quietTimer);
+                quietTimer = setTimeout(() => { scanCatch.inputMode = 'none'; }, 150);
+            });
+        }
+
+        // Tapping a button must not take the cursor away: focusing the field
+        // again right after a tap can make the on-screen keyboard flash up.
+        document.addEventListener('mousedown', e => {
+            if (touchDevice && document.activeElement === scanCatch &&
+                !isTypingTarget(e.target)) e.preventDefault();
+        });
+
+        function takeScan(viaEnter) {
+            clearTimeout(catchTimer);
+            const code = scanCatch.value.trim();
+            scanCatch.value = '';
+            // the create-product dialog swallows scans
+            if (!code || overlay.classList.contains('open')) return;
+            if (viaEnter || code.length >= SCAN_MIN_LEN) submitScan(code);
+        }
+
+        scanCatch.addEventListener('input', () => {
+            clearTimeout(catchTimer);
+            catchTimer = setTimeout(() => takeScan(false), SCAN_IDLE_MS);
+        });
+        scanCatch.addEventListener('keydown', e => {
+            if (e.key === 'Enter') { e.preventDefault(); takeScan(true); }
+        });
+
+        // get the cursor back after a tap, a closed dialog, a left field or
+        // a return to the page; detail 0 is a click made with the keyboard
+        document.addEventListener('click', e => { if (e.detail) setTimeout(armScanner); });
+        document.addEventListener('focusout', () => setTimeout(() => {
+            if (document.activeElement === document.body) armScanner();
+        }));
+        new MutationObserver(armScanner).observe(overlay, { attributeFilter: ['class'] });
+        window.addEventListener('focus', armScanner);
+        window.addEventListener('pageshow', armScanner);
+        // real key events reach the page even while a button is focused
+        document.addEventListener('keydown', e => {
+            if (e.key && e.key.length === 1 && e.key !== ' ' &&
+                !e.ctrlKey && !e.altKey && !e.metaKey) armScanner();
+        });
+        armScanner();
+
+        // Somebody may have tapped the manual field, so the scan lands there.
+        // People type in it too: only input too fast for a person is
+        // submitted without Enter. Slow scanners get more time per character
+        // if the code is long enough that nobody types it at that speed.
+        const FIELD_GAP_MS = 150;   // longer pause between characters = new input
+        const isFasterThanTyping = (len, ms) =>
+            ms <= (len - 1) * (len >= 8 ? 130 : 50);
         const manualInput = document.getElementById('manual-input');
+        let fieldStart = '';        // what was in the field before the burst
+        let fieldFirst = 0;
+        let fieldLast = 0;
+        let fieldTimer = null;
         manualInput.addEventListener('beforeinput', () => {
-            if (Date.now() - fieldLast > FIELD_GAP_MS) fieldStart = manualInput.value;
+            const now = Date.now();
+            if (now - fieldLast > FIELD_GAP_MS) { fieldStart = manualInput.value; fieldFirst = now; }
         });
         manualInput.addEventListener('input', e => {
             clearTimeout(fieldTimer);
@@ -1156,35 +1246,12 @@
             if (e.inputType === 'insertFromPaste') return; // may still be edited
             const v = manualInput.value;
             const code = v.startsWith(fieldStart) ? v.slice(fieldStart.length).trim() : '';
-            if (code.length < SCAN_MIN_LEN) return;
+            if (code.length < SCAN_MIN_LEN ||
+                !isFasterThanTyping(code.length, fieldLast - fieldFirst)) return;
             fieldTimer = setTimeout(() => {
                 manualInput.value = '';
                 if (!overlay.classList.contains('open')) submitScan(code);
             }, SCAN_IDLE_MS);
-        });
-
-        document.addEventListener('keydown', e => {
-            // a focused field (manual entry, create-product form, MHD date)
-            // keeps its keys; the create-product dialog swallows scans
-            if (overlay.classList.contains('open')) return;
-            // a field of the just-closed dialog may still hold focus
-            if (overlay.contains(document.activeElement)) document.activeElement.blur();
-            if (isTypingTarget(document.activeElement)) return;
-            if (e.ctrlKey || e.altKey || e.metaKey) return;
-
-            const now = Date.now();
-            if (now - scanLast > SCAN_GAP_MS) scanBuf = '';
-            scanLast = now;
-
-            if (e.key === 'Enter') {
-                if (scanBuf) { e.preventDefault(); flushScan(true); }
-                return;
-            }
-            if (e.key.length !== 1) return; // Shift, trigger key, arrows, …
-            e.preventDefault();
-            scanBuf += e.key;
-            clearTimeout(scanTimer);
-            scanTimer = setTimeout(() => flushScan(false), SCAN_IDLE_MS);
         });
     </script>
 </body>
