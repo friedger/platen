@@ -79,6 +79,8 @@ On the Zebra this needs DataWedge set to keystroke output for Chrome
 Without the ENTER suffix it still works -- the page sends the code
 200 ms after the last character -- but with ENTER it is immediate.
 
-Leave the page with no text field focused (tap an empty spot if the
-manual-entry field has the cursor). While the create-product dialog is
-open, scans are ignored.
+It also works with the cursor in the manual-entry field, but then the
+on-screen keyboard may open. Typing by hand there still needs Enter or
+"Senden". Keep DataWedge's *Inter-character delay* at 0, or the page
+takes a scan for typing. While the create-product dialog is open, scans
+are ignored.

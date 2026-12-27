@@ -1092,8 +1092,10 @@
         function submitManual() {
             const input = document.getElementById('manual-input');
             const v = input.value.trim();
-            if (!v) return;
+            clearTimeout(fieldTimer);
             input.value = '';
+            // the field can keep the cursor behind the create-product dialog
+            if (!v || overlay.classList.contains('open')) return;
             submitBarcode(v);
         }
         document.getElementById('manual-input').addEventListener('keydown', e => {
@@ -1115,6 +1117,10 @@
         let scanBuf = '';
         let scanLast = 0;
         let scanTimer = null;
+        const FIELD_GAP_MS = 50;    // same for the manual field, where people type too
+        let fieldStart = '';        // what was in the field before the burst
+        let fieldLast = 0;
+        let fieldTimer = null;
 
         function isTypingTarget(el) {
             return el && (el.isContentEditable ||
@@ -1126,10 +1132,36 @@
             const code = scanBuf.trim();
             scanBuf = '';
             if (!code || (!viaEnter && code.length < SCAN_MIN_LEN)) return;
+            submitScan(code);
+        }
+
+        function submitScan(code) {
             if (scanning) stopScan(); // a hardware scan wins over the camera
             if (navigator.vibrate) navigator.vibrate(150);
             submitBarcode(code);
         }
+
+        // With the cursor in the manual field the scan lands there, and
+        // without the Enter suffix it would just sit there. So a burst too
+        // fast for a person is submitted from the field as well. This looks
+        // at the text, not at keys, because the code may also arrive as one
+        // piece. The cursor stays put, ready for the next scan.
+        const manualInput = document.getElementById('manual-input');
+        manualInput.addEventListener('beforeinput', () => {
+            if (Date.now() - fieldLast > FIELD_GAP_MS) fieldStart = manualInput.value;
+        });
+        manualInput.addEventListener('input', e => {
+            clearTimeout(fieldTimer);
+            fieldLast = Date.now();
+            if (e.inputType === 'insertFromPaste') return; // may still be edited
+            const v = manualInput.value;
+            const code = v.startsWith(fieldStart) ? v.slice(fieldStart.length).trim() : '';
+            if (code.length < SCAN_MIN_LEN) return;
+            fieldTimer = setTimeout(() => {
+                manualInput.value = '';
+                if (!overlay.classList.contains('open')) submitScan(code);
+            }, SCAN_IDLE_MS);
+        });
 
         document.addEventListener('keydown', e => {
             // a focused field (manual entry, create-product form, MHD date)
