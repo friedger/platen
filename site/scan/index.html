@@ -402,9 +402,9 @@
                 box.textContent = '+' + (now - last) + 'ms ' + text + '\n' + box.textContent;
                 last = now;
             }
-            log('scan page 2026-12-27.3 | ' + navigator.userAgent);
+            log('scan page 2026-12-27.5 | ' + navigator.userAgent);
             window.addEventListener('error', function (e) { log('ERROR ' + e.message + ' line ' + e.lineno); });
-            ['keydown', 'input', 'focusin'].forEach(function (type) {
+            ['keydown', 'input', 'change', 'focusin'].forEach(function (type) {
                 document.addEventListener(type, function (e) {
                     log(type + ' ' + (e.key || e.inputType || '') + (e.keyCode ? ' (' + e.keyCode + ')' : '') +
                         (e.data ? ' "' + e.data + '"' : '') + ' @' + (e.target.id || e.target.tagName));
@@ -502,6 +502,7 @@
         async function startScan() {
             result.classList.remove('show');
             clearProductInfo();
+            if (window.PlatenScanner) { startHardwareScan(); return; }
             if (!window.isSecureContext || !navigator.mediaDevices) {
                 showHint('<b>Seite gilt als unsicher — Kamera gesperrt.</b> In Chrome ' +
                     '<code>chrome://flags/#unsafely-treat-insecure-origin-as-secure</code> öffnen, ' +
@@ -1066,22 +1067,24 @@
             } catch (e) { /* no undo offered */ }
         }
 
-        mhdSave.onclick = async () => {
-            if (!lastEntry) return;
+        async function saveMhd() {
+            const entry = lastEntry;
+            if (!entry) return;
             mhdSave.disabled = true;
             try {
-                const r = await fetch('/grocy/stock/entry/' + lastEntry.id, {
+                const r = await fetch('/grocy/stock/entry/' + entry.id, {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
-                        amount: lastEntry.amount,
+                        amount: entry.amount,
                         best_before_date: mhdInput.value || NO_EXPIRY,
-                        location_id: lastEntry.location_id,
-                        open: lastEntry.open == 1,
-                        price: lastEntry.price || 0,
-                        purchased_date: lastEntry.purchased_date,
+                        location_id: entry.location_id,
+                        open: entry.open == 1,
+                        price: entry.price || 0,
+                        purchased_date: entry.purchased_date,
                     })
                 });
+                if (lastEntry !== entry) return; // the card shows the next scan by now
                 if (r.ok) {
                     mhdSave.textContent = 'Gespeichert ✓';
                 } else {
@@ -1089,9 +1092,10 @@
                     mhdSave.disabled = false;
                 }
             } catch (e) {
-                mhdSave.disabled = false;
+                if (lastEntry === entry) mhdSave.disabled = false;
             }
-        };
+        }
+        mhdSave.onclick = saveMhd;
 
         undoBtn.onclick = async () => {
             if (!lastTxId) return;
@@ -1167,6 +1171,7 @@
         }
 
         function armScanner() {
+            if (window.PlatenScanner) return; // scans go to onPlatenScan
             if (overlay.classList.contains('open')) return;
             // a field of the just-closed dialog may still hold focus
             if (overlay.contains(document.activeElement)) document.activeElement.blur();
@@ -1217,12 +1222,63 @@
         new MutationObserver(armScanner).observe(overlay, { attributeFilter: ['class'] });
         window.addEventListener('focus', armScanner);
         window.addEventListener('pageshow', armScanner);
+        // Android picks dates in a dialog and then leaves the cursor in the
+        // date field, where the next scan would be lost. So save a picked
+        // date right away and take the cursor back. If the dialog was closed
+        // without picking, the scan trigger does it: it arrives as an
+        // "Unidentified" key before the barcode. Elsewhere dates are typed
+        // into the field, so leave it alone there.
+        const isAndroid = /Android/.test(navigator.userAgent);
+        function leaveDateField() {
+            if (!isAndroid || document.activeElement !== mhdInput) return;
+            mhdInput.blur();
+            armScanner();
+        }
+        mhdInput.addEventListener('change', () => {
+            if (isAndroid) { saveMhd(); leaveDateField(); }
+        });
+        document.addEventListener('keydown', e => {
+            if (e.key === 'Unidentified') leaveDateField();
+        });
         // real key events reach the page even while a button is focused
         document.addEventListener('keydown', e => {
             if (e.key && e.key.length === 1 && e.key !== ' ' &&
                 !e.ctrlKey && !e.altKey && !e.metaKey) armScanner();
         });
         armScanner();
+
+        // --- Platen Android app (android/ in the repo) ---
+        // The app starts the scanner through DataWedge and passes on every
+        // scan, whether it came from the button here or from the trigger.
+        let hardwareTimer = null;
+
+        function startHardwareScan() {
+            PlatenScanner.startScan();
+            scanBtn.textContent = '✕ Abbrechen';
+            scanBtn.classList.add('stop');
+            scanBtn.onclick = cancelHardwareScan;
+            // the scanner gives up after a few seconds without telling us
+            clearTimeout(hardwareTimer);
+            hardwareTimer = setTimeout(cancelHardwareScan, 6000);
+        }
+
+        function cancelHardwareScan() {
+            PlatenScanner.stopScan();
+            endHardwareScan();
+        }
+
+        function endHardwareScan() {
+            clearTimeout(hardwareTimer);
+            scanBtn.textContent = '📷 Scan starten';
+            scanBtn.classList.remove('stop');
+            scanBtn.onclick = startScan;
+        }
+
+        window.onPlatenScan = code => {
+            endHardwareScan();
+            // the create-product dialog swallows scans
+            if (!overlay.classList.contains('open')) submitScan(code);
+        };
 
         // Somebody may have tapped the manual field, so the scan lands there.
         // People type in it too: only input too fast for a person is
