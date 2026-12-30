@@ -9,6 +9,7 @@ site/     the whole site -- identical on every server
 conf/     nginx config templates, rendered per server at deploy time
 secrets/  one <server>.env per umbrel server (gitignored, holds API keys)
 tools/    off-enrich.py, one-off helper
+android/  small app for Zebra devices, see below
 ```
 
 The umbrel app definition (docker-compose, icon, version) lives in a
@@ -82,3 +83,26 @@ dialog is open, scans are ignored.
 If a scan does nothing, open `/scan/?debug` on the device and scan: the
 box at the bottom lists what the browser receives. Nothing new in it
 means DataWedge is not sending to Chrome.
+
+## Android app
+
+A page in Chrome cannot start the Zebra's scanner: DataWedge is
+controlled with broadcasts, and Chrome can only open apps. The app in
+`android/` shows the same site and makes that connection, so "Scan
+starten" starts the built-in scanner. The trigger works as well.
+
+```sh
+ANDROID_HOME=<Android SDK> ./android/build.sh   # -> android/build/platen.apk
+adb install -r android/build/platen.apk
+```
+
+It asks for the server address on the first start (later in the
+menu under "Server-Adresse…"). Use the IP address: Android 8 does not resolve `.local`.
+
+On every start the app sets up a DataWedge profile called "Platen" for
+itself: scanner on, intent output as broadcast `platen.web.SCAN`,
+keystroke output off. Chrome keeps using its own profile. Without
+DataWedge the app just shows the site.
+
+The page finds the app as `window.PlatenScanner` (`startScan()`,
+`stopScan()`) and gets each barcode through `window.onPlatenScan(code)`.

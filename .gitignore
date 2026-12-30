@@ -5,3 +5,6 @@ secrets/*.env
 # The umbrel app store definition is its own repo:
 # https://github.com/friedger/platen-umbrel-store
 umbrel-store/
+
+# Built app, see android/build.sh
+android/build/
